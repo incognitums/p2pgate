@@ -15,7 +15,7 @@ const {
 } = require('./config-loader')
 const { startServer } = require('./server')
 const { startClient } = require('./client')
-const { decodeShareLink, startShare, DEFAULT_TTL_MS } = require('./share')
+const { decodeShareLink, startShare, renderQr, DEFAULT_TTL_MS } = require('./share')
 const { runSetupWizard } = require('./setup-wizard')
 const { AuthGuard } = require('./auth-guard')
 const { DeviceRegistry, validateDeviceAddOptions } = require('./device-registry')
@@ -77,10 +77,12 @@ const HELP_TEXT = `p2pgate v${version} — อุโมงค์ TCP/UDP แบ�
       --link: ใช้ลิงก์จากคำสั่ง p2pgate share (แทน -s/-p/--target)
 
   p2pgate share <port> [--ttl 30m] [--target share] [--config <path>]
+      [--file <dir>]
       แชร์พอร์ตปลายทางชั่วคราว: สร้าง secret/password ใหม่ + target เดียว
       แล้วพิมพ์ลิงก์ p2pgate:// สำหรับให้อีกเครื่องเชื่อมต่อ
       --ttl: อายุของ share (สูงสุด 24h)
       --target: ชื่อ service ที่จะใช้ในลิงก์ (1-32 ตัวอักษร)
+      --file: เสิร์ฟโฟลเดอร์แบบอ่านอย่างเดียวผ่าน HTTP แล้วแชร์ให้อัตโนมัติ
 
   p2pgate setup [--easy] [--mode server|client] [--config <path>]
       ตั้งค่าแบบ advanced
@@ -927,12 +929,30 @@ async function openCliAudit(config) {
 }
 
 async function commandShare(values, positionals) {
-  const port = Number(positionals && positionals[0])
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    const err = new Error(t(
-      'ใช้: p2pgate share <port> [--ttl 30m] [--target share]',
-      'usage: p2pgate share <port> [--ttl 30m] [--target share]'
-    ))
+  const fileRoot = values.file === undefined || values.file === null
+    ? null
+    : String(values.file)
+  const portText = positionals && positionals[0]
+  let port
+
+  if (portText !== undefined) {
+    port = Number(portText)
+  }
+
+  if (fileRoot === null) {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      const err = new Error(t(
+        'ใช้: p2pgate share <port> [--ttl 30m] [--target share]\n' +
+        'หรือ: p2pgate share --file <dir> [--ttl 30m]',
+        'usage: p2pgate share <port> [--ttl 30m] [--target share]\n' +
+        '   or: p2pgate share --file <dir> [--ttl 30m]'
+      ))
+      err.code = 'PORT_INVALID'
+      throw err
+    }
+  } else if (port !== undefined &&
+    (!Number.isInteger(port) || port < 0 || port > 65535)) {
+    const err = new Error('port must be an integer between 0 and 65535')
     err.code = 'PORT_INVALID'
     throw err
   }
@@ -944,7 +964,9 @@ async function commandShare(values, positionals) {
     throw err
   }
 
-  const targetName = values.target === undefined ? 'share' : String(values.target)
+  const targetName = values.target === undefined
+    ? (fileRoot === null ? 'share' : 'files')
+    : String(values.target)
 
   let customBootstrap = []
   if (values.config !== undefined) {
@@ -956,6 +978,7 @@ async function commandShare(values, positionals) {
 
   const share = await startShare({
     port,
+    fileRoot,
     ttlMs,
     targetName,
     customBootstrap,
@@ -967,13 +990,43 @@ async function commandShare(values, positionals) {
     `\n🔗 Share พร้อมใช้งาน (หมดอายุใน ${minutes} นาที)\n`,
     `\n🔗 Share ready (expires in ${minutes} min)\n`
   ))
-  process.stdout.write(`   target: ${targetName} -> 127.0.0.1:${port}\n`)
+
+  if (fileRoot !== null) {
+    process.stdout.write(t(
+      `   ไฟล์: ${share.fileServer.root} (อ่านอย่างเดียว)\n`,
+      `   files: ${share.fileServer.root} (read-only)\n`
+    ))
+    process.stdout.write(`   target: ${targetName} -> ${share.fileServer.url}\n`)
+  } else {
+    process.stdout.write(`   target: ${targetName} -> 127.0.0.1:${port}\n`)
+  }
+
   process.stdout.write(`   link:   ${share.link}\n\n`)
   process.stdout.write(t(
     '   เชื่อมต่อจากอีกเครื่อง:\n',
     '   Connect from another device:\n'
   ))
-  process.stdout.write(`   p2pgate connect --link '${share.link}'\n\n`)
+
+  if (fileRoot !== null) {
+    process.stdout.write(`   p2pgate connect --link '${share.link}' --port 8080\n`)
+    process.stdout.write(t(
+      '   แล้วเปิด http://127.0.0.1:8080 ในเบราว์เซอร์\n\n',
+      '   then open http://127.0.0.1:8080 in a browser\n\n'
+    ))
+  } else {
+    process.stdout.write(`   p2pgate connect --link '${share.link}'\n\n`)
+  }
+
+  const qr = renderQr(share.link)
+  if (qr !== null) {
+    process.stdout.write(qr)
+    process.stdout.write('\n')
+  } else if (fileRoot !== null) {
+    process.stdout.write(t(
+      '   (ติดตั้ง qrencode เพื่อแสดง QR)\n\n',
+      '   (install qrencode to show a QR)\n\n'
+    ))
+  }
 
   const reason = await Promise.race([
     waitForShutdownSignal().then(() => 'signal'),
@@ -2602,6 +2655,7 @@ async function main(argv) {
         compress: { type: 'boolean' },
         'no-compress': { type: 'boolean' },
         link: { type: 'string' },
+        file: { type: 'string' },
         ttl: { type: 'string' },
         idle: { type: 'string' },
         once: { type: 'boolean' },

@@ -11,12 +11,14 @@ const crypto = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { spawnSync } = require('node:child_process')
 const {
   deriveScramVerifier,
   serializeScramVerifier
 } = require('./crypto-utils')
 const { generateClientKey } = require('./keygen')
 const { startServer } = require('./server')
+const { startFileServer } = require('./file-server')
 
 const SHARE_VERSION = 1
 const SHARE_PREFIX = 'p2pgate://'
@@ -108,8 +110,20 @@ function decodeShareLink(link) {
  * password. Returns the link plus a close() that tears the listener down.
  */
 async function startShare(options) {
-  const port = Number(options.port)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  const log = typeof options.log === 'function' ? options.log : () => {}
+  const fileRoot = options.fileRoot === undefined || options.fileRoot === null
+    ? null
+    : String(options.fileRoot)
+  let port = Number(options.port)
+
+  if (fileRoot !== null) {
+    if (options.port === undefined || options.port === null) {
+      port = 0
+    }
+    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+      throw shareError('port must be an integer between 0 and 65535', 'CONFIG_INVALID')
+    }
+  } else if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw shareError('port must be an integer between 1 and 65535', 'CONFIG_INVALID')
   }
 
@@ -126,6 +140,12 @@ async function startShare(options) {
   const password = generateSharePassword()
   const expiresAt = Date.now() + ttlMs
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'p2pgate-share-'))
+
+  let fileServer = null
+  if (fileRoot !== null) {
+    fileServer = await startFileServer({ root: fileRoot, port, log })
+    port = fileServer.port
+  }
 
   const verifier = serializeScramVerifier(await deriveScramVerifier(password))
   const clientKeyPath = path.join(dir, 'server-key.json')
@@ -153,7 +173,6 @@ async function startShare(options) {
     compress: false
   }
 
-  const log = typeof options.log === 'function' ? options.log : () => {}
   const server = await startServer(config, {
     log,
     showSessionPin: false,
@@ -174,6 +193,9 @@ async function startShare(options) {
     }
 
     try { await server.close() } catch { /* Ignore. */ }
+    if (fileServer) {
+      try { await fileServer.close() } catch { /* Ignore. */ }
+    }
     try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* Ignore. */ }
   }
 
@@ -187,8 +209,20 @@ async function startShare(options) {
     target: targetName,
     port,
     expiresAt,
+    fileServer,
     close
   }
+}
+
+function renderQr(text) {
+  const result = spawnSync('qrencode', ['-t', 'ANSIUTF8', text], {
+    encoding: 'utf8',
+    timeout: 5_000,
+    windowsHide: true
+  })
+
+  if (result.error || result.status !== 0 || !result.stdout) return null
+  return result.stdout
 }
 
 module.exports = {
@@ -198,5 +232,6 @@ module.exports = {
   generateSharePassword,
   encodeShareLink,
   decodeShareLink,
+  renderQr,
   startShare
 }

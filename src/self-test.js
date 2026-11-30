@@ -29,6 +29,7 @@ const {
 } = require('./keygen')
 const { startServer, AlertRateLimiter } = require('./server')
 const { startShare, encodeShareLink, decodeShareLink } = require('./share')
+const { startFileServer } = require('./file-server')
 const { startClient, resolveMuxEnabled } = require('./client')
 const { AuthGuard } = require('./auth-guard')
 const {
@@ -2576,6 +2577,63 @@ async function main() {
       await badTargetClient.close()
       await shareClient.close()
       await share.close()
+    }
+
+    // share --file: read-only HTTP server, reachable through the tunnel
+    {
+      const fileRoot = await fs.mkdtemp(path.join(tempDir, 'share-files-'))
+      await fs.writeFile(path.join(fileRoot, 'hello.txt'), 'hello share\n')
+      await fs.mkdir(path.join(fileRoot, 'sub'))
+      await fs.writeFile(path.join(fileRoot, 'sub', 'nested.txt'), 'nested\n')
+      await fs.writeFile(path.join(tempDir, 'outside.txt'), 'outside\n')
+
+      const files = await startFileServer({ root: fileRoot })
+      const index = await fetch(files.url)
+      assert.equal(index.status, 200)
+      const indexText = await index.text()
+      assert.ok(indexText.includes('hello.txt'))
+      assert.ok(indexText.includes('sub/'))
+
+      const file = await fetch(`${files.url}hello.txt`)
+      assert.equal(file.status, 200)
+      assert.equal(await file.text(), 'hello share\n')
+
+      const head = await fetch(`${files.url}hello.txt`, { method: 'HEAD' })
+      assert.equal(head.status, 200)
+      assert.equal(await head.text(), '')
+
+      const ranged = await fetch(`${files.url}hello.txt`, { headers: { range: 'bytes=0-4' } })
+      assert.equal(ranged.status, 206)
+      assert.equal(await ranged.text(), 'hello')
+
+      const traversal = await fetch(`${files.url}%2e%2e/outside.txt`)
+      assert.ok(traversal.status === 403 || traversal.status === 404)
+
+      await files.close()
+      checks.push('share file server is read-only and blocks traversal')
+
+      const shared = await startShare({
+        fileRoot,
+        ttlMs: 120_000,
+        targetName: 'files',
+        customBootstrap: bootstrap
+      })
+      assert.ok(shared.fileServer)
+
+      const shareClient = await startTestClient(
+        unauthorizedKeyPath,
+        shared.password,
+        { base: { ...clientBase, masterSecret: shared.secret }, target: shared.target }
+      )
+      const throughTunnel = await fetch(
+        `http://127.0.0.1:${shareClient.address().port}/hello.txt`
+      )
+      assert.equal(throughTunnel.status, 200)
+      assert.equal(await throughTunnel.text(), 'hello share\n')
+      checks.push('share --file serves files through the tunnel')
+
+      await shareClient.close()
+      await shared.close()
     }
 
     // fast-path cannot negotiate mux: must fall back, not break

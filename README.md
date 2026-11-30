@@ -883,14 +883,20 @@ Config form:
 # on the machine that runs the service
 p2pgate share 8022 --ttl 30m
 
+# or share a folder (read-only web UI, no extra tools)
+p2pgate share --file /path/to/files --ttl 30m
+
 # on the other device
 p2pgate connect --link 'p2pgate://...'
+# for --file: add --port 8080 and open http://127.0.0.1:8080
 ```
 
 - starts an **isolated listener** for one local port with a fresh rendezvous secret and password
+- `--file <dir>` serves a read-only directory listing over HTTP (path-traversal safe) and shares it
 - the link never contains your `masterSecret`; it expires after `--ttl` (default 30m, max 24h)
 - `Ctrl+C` revokes it immediately
 - the share has no control plane and cannot reach other targets
+- prints a terminal QR when `qrencode` is installed
 - spec: [`docs/specs/share.md`](https://github.com/incognitums/p2pgate/blob/main/docs/specs/share.md)
 
 ---

@@ -861,14 +861,20 @@ p2pgate connect -s <secret> -p <password> --compress --mux
 # บนเครื่องที่รัน service
 p2pgate share 8022 --ttl 30m
 
+# หรือแชร์โฟลเดอร์ (เว็บอ่านอย่างเดียว ไม่ต้องติดตั้งอะไรเพิ่ม)
+p2pgate share --file /path/to/files --ttl 30m
+
 # บนอีกเครื่อง
 p2pgate connect --link 'p2pgate://...'
+# โหมด --file: เพิ่ม --port 8080 แล้วเปิด http://127.0.0.1:8080
 ```
 
 - สร้าง **listener แยกต่างหาก** สำหรับพอร์ตเดียว ด้วย secret/password ใหม่
+- `--file <dir>` เสิร์ฟโฟลเดอร์แบบอ่านอย่างเดียวผ่าน HTTP (กัน path traversal) แล้วแชร์ให้
 - ลิงก์ **ไม่มี masterSecret** ของคุณ และหมดอายุตาม `--ttl` (ค่าเริ่มต้น 30m, สูงสุด 24h)
 - กด `Ctrl+C` เพื่อเพิกถอนทันที
 - share ไม่มี control plane และเข้าถึง target อื่นไม่ได้
+- แสดง QR ใน terminal ถ้าติดตั้ง `qrencode`
 - สเปก: [`docs/specs/share.md`](https://github.com/incognitums/p2pgate/blob/main/docs/specs/share.md)
 
 ---

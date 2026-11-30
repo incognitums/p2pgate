@@ -61,6 +61,20 @@ Because it is a normal server instance, all existing invariants apply unchanged:
 target is `127.0.0.1`, the client sends only a target name, mux/compression negotiation is
 the same code path, and no control socket is exposed.
 
+## File mode (`--file`)
+
+`p2pgate share --file <dir>` starts a read-only HTTP server on `127.0.0.1` and shares that
+port instead of an existing service. No dependency: `node:http` + `node:fs`.
+
+- `GET` / `HEAD` only; anything else is `405`.
+- Directory listings are HTML (mobile-friendly) with escaped names.
+- Files stream with `Range` support (`206`) and a small MIME map.
+- The path is resolved and `realpath`-checked against the root; symlinks that escape the
+  root are rejected (`403`).
+- No uploads, no deletes; dotfiles are listed like any other file.
+- The HTTP server binds `127.0.0.1`; the share password and TTL are the access control.
+- `qrencode` is used for a terminal QR when installed; otherwise the link is printed.
+
 ## Security model
 
 - The link is a **bearer credential**: whoever holds it can connect until `e` or until the
