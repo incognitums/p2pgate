@@ -393,7 +393,7 @@ const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 </svg>`
 
 const SW = `'use strict'
-const CACHE = 'p2pgate-ui-v1'
+const CACHE = 'p2pgate-ui-v3'
 const SHELL = ['/', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)))
@@ -406,6 +406,22 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (url.pathname.startsWith('/api/')) return
+
+  const shellRequest = event.request.mode === 'navigate' ||
+    url.pathname === '/app.js' ||
+    url.pathname === '/manifest.webmanifest'
+
+  if (shellRequest) {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        const copy = response.clone()
+        caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {})
+        return response
+      }).catch(() => caches.match(event.request))
+    )
+    return
+  }
+
   event.respondWith(caches.match(event.request).then((hit) => hit || fetch(event.request)))
 })
 `
