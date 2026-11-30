@@ -15,7 +15,7 @@ const {
 } = require('./config-loader')
 const { startServer } = require('./server')
 const { startClient } = require('./client')
-const { decodeShareLink, startShare, renderQr, DEFAULT_TTL_MS } = require('./share')
+const { decodeShareLink, startShare, renderQr, createShareManager, DEFAULT_TTL_MS } = require('./share')
 const { runSetupWizard } = require('./setup-wizard')
 const { AuthGuard } = require('./auth-guard')
 const { DeviceRegistry, validateDeviceAddOptions } = require('./device-registry')
@@ -799,7 +799,13 @@ async function commandServer(values) {
     idleMs,
     once,
     uiPort,
-    uiTarget: values['ui-target'] === true
+    uiTarget: values['ui-target'] === true,
+    uiShareManager: uiPort === undefined
+      ? null
+      : createShareManager({
+          customBootstrap: Array.isArray(config.customBootstrap) ? config.customBootstrap : [],
+          log: (message) => process.stderr.write(`${message}\n`)
+        })
   })
   const address = server.currentPublicKeyHex()
 

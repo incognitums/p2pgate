@@ -754,6 +754,7 @@ async function startServer(config, options = {}) {
   let control = null
   let controlTokenPath = null
   let ui = null
+  const uiShareManager = options.uiShareManager || null
 
   function sendIntrusionAlert(remotePublicKeyHex) {
     if (!telegram) return
@@ -2148,6 +2149,14 @@ async function startServer(config, options = {}) {
       }
     }
 
+    if (uiShareManager && typeof uiShareManager.close === 'function') {
+      try {
+        await uiShareManager.close()
+      } catch {
+        // Best effort during shutdown.
+      }
+    }
+
     if (controlTokenPath !== null) {
       await removeControlToken(controlTokenPath)
       controlTokenPath = null
@@ -2343,6 +2352,7 @@ async function startServer(config, options = {}) {
     ui = await startUiServer({
       port: options.uiPort,
       command: (request) => controlHandler(request),
+      shareManager: uiShareManager,
       log: writeLog
     })
     writeLog(`UI listening on ${ui.url}`)

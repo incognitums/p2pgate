@@ -225,6 +225,70 @@ function renderQr(text) {
   return result.stdout
 }
 
+function createShareManager(options = {}) {
+  const shares = new Map()
+  const max = Number.isInteger(options.max) ? options.max : 3
+  const customBootstrap = Array.isArray(options.customBootstrap)
+    ? options.customBootstrap
+    : []
+  const log = typeof options.log === 'function' ? options.log : () => {}
+  let seq = 0
+
+  return {
+    async create ({ port, ttlMs }) {
+      if (shares.size >= max) {
+        throw shareError(`too many active shares (max ${max})`, 'SHARE_LIMIT')
+      }
+
+      const id = `s${++seq}`
+      const share = await startShare({
+        port,
+        ttlMs,
+        targetName: `share${seq}`,
+        customBootstrap,
+        log
+      })
+
+      const timer = setTimeout(() => { shares.delete(id) }, ttlMs)
+      if (typeof timer.unref === 'function') timer.unref()
+      shares.set(id, { share, timer })
+
+      return {
+        id,
+        link: share.link,
+        port: share.port,
+        expiresAt: share.expiresAt
+      }
+    },
+
+    list () {
+      return [...shares.entries()].map(([id, entry]) => ({
+        id,
+        link: entry.share.link,
+        port: entry.share.port,
+        expiresAt: entry.share.expiresAt
+      }))
+    },
+
+    async revoke (id) {
+      const entry = shares.get(id)
+      if (!entry) return false
+      shares.delete(id)
+      clearTimeout(entry.timer)
+      await entry.share.close()
+      return true
+    },
+
+    async close () {
+      for (const entry of shares.values()) {
+        clearTimeout(entry.timer)
+        try { await entry.share.close() } catch { /* Ignore. */ }
+      }
+      shares.clear()
+    }
+  }
+}
+
 module.exports = {
   SHARE_VERSION,
   SHARE_PREFIX,
@@ -233,5 +297,6 @@ module.exports = {
   encodeShareLink,
   decodeShareLink,
   renderQr,
-  startShare
+  startShare,
+  createShareManager
 }

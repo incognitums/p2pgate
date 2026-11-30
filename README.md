@@ -917,6 +917,7 @@ p2pgate connect --target __ui --port 8788
 - installable as a PWA on Android/Chrome; works in any desktop browser
 - shows uptime, connections, mux carriers/channels, traffic and active streams
 - actions: revoke an active client, show the Session PIN (when enabled)
+- share a port from the UI (create, list, revoke) when the server runs with `--ui`
 - `--ui-target` adds a `__ui` target so a client can reach the UI through the tunnel
 - iOS: Add to Home Screen works, but the phone must be able to reach `127.0.0.1` on the machine running the server
 

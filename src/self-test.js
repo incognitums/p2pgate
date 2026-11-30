@@ -28,7 +28,7 @@ const {
   unprotectClientKey
 } = require('./keygen')
 const { startServer, AlertRateLimiter } = require('./server')
-const { startShare, encodeShareLink, decodeShareLink } = require('./share')
+const { startShare, encodeShareLink, decodeShareLink, createShareManager } = require('./share')
 const { startFileServer } = require('./file-server')
 const { startClient, resolveMuxEnabled } = require('./client')
 const { AuthGuard } = require('./auth-guard')
@@ -2660,7 +2660,8 @@ async function main() {
         interactive: false,
         controlSocket: false,
         uiPort: 0,
-        uiTarget: true
+        uiTarget: true,
+        uiShareManager: createShareManager({ customBootstrap: bootstrap })
       })
 
       assert.ok(uiServer.ui && uiServer.ui.port > 0)
@@ -2729,6 +2730,41 @@ async function main() {
         assert.equal(pinResult.status, 400)
         assert.equal(pinBody.error, 'NO_SESSION_PIN')
       }
+
+      const createShare = await fetch(`${uiServer.ui.url}api/share`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${uiServer.ui.token}`,
+          'content-type': 'application/json',
+          'x-p2pgate-ui': '1'
+        },
+        body: JSON.stringify({ port: echoPort, ttlMinutes: 1 })
+      })
+      assert.equal(createShare.status, 200)
+      const createdShare = await createShare.json()
+      assert.ok(createdShare.share.link.startsWith('p2pgate://'))
+
+      const listShares = await fetch(`${uiServer.ui.url}api/shares`, {
+        headers: { authorization: `Bearer ${uiServer.ui.token}` }
+      })
+      assert.equal((await listShares.json()).shares.length, 1)
+
+      const revokeShare = await fetch(`${uiServer.ui.url}api/share/revoke`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${uiServer.ui.token}`,
+          'content-type': 'application/json',
+          'x-p2pgate-ui': '1'
+        },
+        body: JSON.stringify({ id: createdShare.share.id })
+      })
+      assert.equal(revokeShare.status, 200)
+
+      const afterRevoke = await fetch(`${uiServer.ui.url}api/shares`, {
+        headers: { authorization: `Bearer ${uiServer.ui.token}` }
+      })
+      assert.equal((await afterRevoke.json()).shares.length, 0)
+      checks.push('UI can create, list and revoke shares')
 
       await uiServer.close()
       checks.push('PWA status UI is token-gated and exposes __ui')

@@ -73,8 +73,8 @@ async function api (path) {
   return res.json()
 }
 
-async function apiCommand (payload) {
-  const res = await fetch('/api/command', {
+async function apiPost (path, payload) {
+  const res = await fetch(path, {
     method: 'POST',
     headers: {
       authorization: 'Bearer ' + token,
@@ -84,6 +84,10 @@ async function apiCommand (payload) {
     body: JSON.stringify(payload)
   })
   return res.json().catch(() => ({ ok: false, error: 'HTTP ' + res.status }))
+}
+
+async function apiCommand (payload) {
+  return apiPost('/api/command', payload)
 }
 
 function el (id) { return document.getElementById(id) }
@@ -148,7 +152,44 @@ function renderActions (s) {
   el('app').insertAdjacentHTML('beforeend',
     '<div class="card" style="margin-top:.75rem"><h2>Sessions</h2>' +
     (rows || '<div class="empty">no active clients</div>') + '</div>' +
-    '<div class="card" style="margin-top:.75rem"><h2>Session PIN</h2>' + pin + '</div>')
+    '<div class="card" style="margin-top:.75rem"><h2>Session PIN</h2>' + pin + '</div>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Share a port</h2>' +
+    '<div class="row"><input id="share-port" type="number" min="1" max="65535" placeholder="port" style="max-width:110px">' +
+    '<input id="share-ttl" type="number" min="1" max="1440" value="30" style="max-width:90px">' +
+    '<button data-action="create-share">Share</button></div>' +
+    '<div id="share-list" class="muted" style="margin-top:.5rem">—</div></div>')
+}
+
+async function renderShares () {
+  const list = el('share-list')
+  if (!list) return
+
+  try {
+    const res = await fetch('/api/shares', {
+      headers: { authorization: 'Bearer ' + token },
+      cache: 'no-store'
+    })
+    if (!res.ok) {
+      list.textContent = 'shares are unavailable on this server'
+      return
+    }
+
+    const data = await res.json()
+    const shares = Array.isArray(data.shares) ? data.shares : []
+    if (shares.length === 0) {
+      list.innerHTML = '<div class="empty">no active shares</div>'
+      return
+    }
+
+    list.innerHTML = shares.map((share) => {
+      const minutes = Math.max(0, Math.round((share.expiresAt - Date.now()) / 60000))
+      return '<div class="row"><span>port ' + esc(share.port) + ' · ' + minutes + 'm left</span>' +
+        '<button data-action="revoke-share" data-id="' + esc(share.id) + '">Revoke</button></div>' +
+        '<div class="muted" style="word-break:break-all;font-size:.72rem">' + esc(share.link) + '</div>'
+    }).join('')
+  } catch {
+    list.textContent = 'shares unavailable'
+  }
 }
 
 async function tick () {
@@ -158,6 +199,7 @@ async function tick () {
     el('app').classList.remove('hidden')
     render(s)
     renderActions(s)
+    await renderShares()
   } catch (err) {
     if (err.message === 'unauthorized') showLogin()
   }
@@ -207,6 +249,24 @@ el('app').addEventListener('click', async (event) => {
       const target = el('pin-value')
       if (target) target.textContent = result.ok ? result.formatted : (result.message || result.error)
       if (!result.ok) alert(result.message || result.error)
+    } else if (action === 'create-share') {
+      const port = Number((el('share-port') || {}).value)
+      const ttl = Number((el('share-ttl') || {}).value || 30)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        alert('port must be between 1 and 65535')
+        return
+      }
+      if (!Number.isInteger(ttl) || ttl < 1 || ttl > 1440) {
+        alert('ttl must be between 1 and 1440 minutes')
+        return
+      }
+      const result = await apiPost('/api/share', { port, ttlMinutes: ttl })
+      if (result.ok) alert('Share created:\n' + result.share.link)
+      else alert(result.message || result.error)
+    } else if (action === 'revoke-share') {
+      if (!confirm('Revoke this share?')) return
+      const result = await apiPost('/api/share/revoke', { id: button.getAttribute('data-id') })
+      if (!result.ok) alert(result.error || 'revoke failed')
     }
     tick()
   } catch (err) {
@@ -426,6 +486,7 @@ function redactStatus(status) {
 async function startUiServer(options = {}) {
   const port = Number.isInteger(options.port) ? options.port : 0
   const command = options.command
+  const shareManager = options.shareManager || null
   const log = typeof options.log === 'function' ? options.log : () => {}
 
   if (typeof command !== 'function') {
@@ -515,6 +576,102 @@ async function startUiServer(options = {}) {
         log(`ui command failed: ${err.message}`)
         res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
         res.end('{"ok":false,"error":"INTERNAL"}')
+      }
+      return
+    }
+
+    if (pathname.startsWith('/api/share')) {
+      const authed = safeEqual(tokenFrom(req) || '', token)
+
+      if (pathname === '/api/shares' && req.method === 'GET') {
+        if (!authed) {
+          res.writeHead(401, { 'content-type': 'application/json; charset=utf-8' })
+          res.end('{"ok":false,"error":"UNAUTHORIZED"}')
+          return
+        }
+        if (!shareManager) {
+          res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
+          res.end('{"ok":false,"error":"SHARES_DISABLED"}')
+          return
+        }
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store'
+        })
+        res.end(JSON.stringify({ ok: true, shares: shareManager.list() }))
+        return
+      }
+
+      if (req.method !== 'POST' || req.headers['x-p2pgate-ui'] !== '1') {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"FORBIDDEN"}')
+        return
+      }
+
+      if (!authed) {
+        res.writeHead(401, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"UNAUTHORIZED"}')
+        return
+      }
+
+      if (!shareManager) {
+        res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"SHARES_DISABLED"}')
+        return
+      }
+
+      let body
+      try {
+        body = await readJsonBody(req)
+      } catch {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"BAD_REQUEST"}')
+        return
+      }
+
+      try {
+        if (pathname === '/api/share') {
+          const port = Number(body.port)
+          const ttlMinutes = body.ttlMinutes === undefined ? 30 : Number(body.ttlMinutes)
+
+          if (!Number.isInteger(port) || port < 1 || port > 65535) {
+            res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+            res.end('{"ok":false,"error":"PORT_INVALID"}')
+            return
+          }
+          if (!Number.isInteger(ttlMinutes) || ttlMinutes < 1 || ttlMinutes > 1440) {
+            res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+            res.end('{"ok":false,"error":"TTL_INVALID"}')
+            return
+          }
+
+          const share = await shareManager.create({
+            port,
+            ttlMs: ttlMinutes * 60_000
+          })
+
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, share }))
+          return
+        }
+
+        if (pathname === '/api/share/revoke') {
+          const revoked = await shareManager.revoke(String(body.id || ''))
+          res.writeHead(revoked ? 200 : 404, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: revoked, revoked }))
+          return
+        }
+
+        res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"NOT_FOUND"}')
+      } catch (err) {
+        log(`ui share failed: ${err.message}`)
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({
+          ok: false,
+          error: err.code || 'SHARE_FAILED',
+          message: err.message
+        }))
       }
       return
     }

@@ -30,9 +30,9 @@ PWA, with **no hosting, no domain and no TLS setup**.
    enabled. `POST /api/command` requires the token, `content-type: application/json` and
    the `x-p2pgate-ui: 1` header (a cross-origin page cannot set it without a preflight we
    do not allow). Commands are allow-listed (`revoke`, `pin`).
-3. **Share integration** (planned): list/revoke running shares, create a share from the UI.
-   Shares started by the CLI are separate processes, so this needs an in-process share
-   registry first.
+3. **Share integration** (done): the UI creates, lists and revokes in-process shares via
+   `POST /api/share`, `GET /api/shares`, `POST /api/share/revoke`. Shares are capped at 3
+   and expire with their TTL; the link is returned once and listed while active.
 4. **`--ui-target`** (done): adds a `__ui` target pointing at the UI port so a client can
    reach the UI through the tunnel without a separate `share`. The UI token still gates it.
 
