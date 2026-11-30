@@ -7,6 +7,20 @@
 
 - รอผลทดสอบ long-running และการสลับเครือข่าย
 
+## [1.14.0] - 2026-12-01
+
+### Added
+
+- **`p2pgate share <port>`** — แชร์บริการชั่วคราวผ่าน listener แยก
+  - secret/password ใหม่ต่อ share, TTL (default 30m, max 24h), `Ctrl+C` เพื่อเพิกถอน
+  - ลิงก์ `p2pgate://` (ไม่มี masterSecret), client ใช้ `--link`
+  - target เดียว, ไม่มี control plane/device registry
+- **`p2pgate share --file <dir>`** — เสิร์ฟโฟลเดอร์อ่านอย่างเดียวผ่าน HTTP
+  - listing สำหรับมือถือ, `Range`/206, MIME map
+  - กัน path traversal และ symlink escape (`realpath` + root prefix)
+  - ไม่เพิ่ม dependency (`node:http` + `node:fs`)
+- QR ใน terminal ผ่าน `qrencode` ถ้าติดตั้ง (ไม่บังคับ)
+
 ## [1.13.8] - 2026-11-25
 
 ### Fixed
