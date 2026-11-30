@@ -61,6 +61,7 @@ input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--lin
 const APP_JS = `'use strict'
 const KEY = 'p2pgate.ui.token'
 let token = null
+let shownPin = null
 let timer = null
 
 function readHashToken () {
@@ -148,7 +149,9 @@ function renderActions (s) {
   }).join('')
 
   const pin = s.sessionPinAvailable
-    ? '<button data-action="pin">Show PIN</button> <span id="pin-value" class="muted"></span>'
+    ? (shownPin
+        ? '<span class="big">' + esc(shownPin) + '</span> <button data-action="hide-pin">Hide</button>'
+        : '<button data-action="pin">Show PIN</button>')
     : '<div class="empty">Session PIN is not enabled</div>'
 
   el('app').insertAdjacentHTML('beforeend',
@@ -248,9 +251,15 @@ el('app').addEventListener('click', async (event) => {
       if (!result.ok) alert(result.message || result.error)
     } else if (action === 'pin') {
       const result = await apiCommand({ cmd: 'pin' })
-      const target = el('pin-value')
-      if (target) target.textContent = result.ok ? result.formatted : (result.message || result.error)
-      if (!result.ok) alert(result.message || result.error)
+      if (result.ok) {
+        shownPin = result.formatted
+        tick()
+      } else {
+        alert(result.message || result.error)
+      }
+    } else if (action === 'hide-pin') {
+      shownPin = null
+      tick()
     } else if (action === 'create-share') {
       const port = Number((el('share-port') || {}).value)
       const ttl = Number((el('share-ttl') || {}).value || 30)
