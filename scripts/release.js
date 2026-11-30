@@ -112,17 +112,21 @@ async function afterPublish () {
 
   process.stdout.write(`npm latest is ${version} and its README shows ?v=${version}.\n`)
 
-  const existingTag = run('git', ['tag', '-l', tag]).stdout.trim()
-  if (existingTag === '') {
-    const created = run('git', ['tag', tag])
-    if (created.status !== 0) throw new Error(created.stderr)
+  const hasLocalTag = () => run('git', ['tag', '-l', tag]).stdout.trim() !== ''
+  const hasRemoteTag = () =>
+    run('git', ['ls-remote', '--tags', 'origin', tag]).stdout.includes(`refs/tags/${tag}`)
 
-    const pushed = run('git', ['push', 'origin', tag])
-    if (pushed.status !== 0) throw new Error(pushed.stderr)
-    process.stdout.write(`Tag ${tag} pushed.\n`)
-  } else {
-    process.stdout.write(`Tag ${tag} already exists.\n`)
+  if (!hasLocalTag()) {
+    const created = run('git', ['tag', tag])
+    if (created.status !== 0 && !hasLocalTag()) throw new Error(created.stderr)
   }
+
+  if (!hasRemoteTag()) {
+    const pushed = run('git', ['push', 'origin', tag])
+    if (pushed.status !== 0 && !hasRemoteTag()) throw new Error(pushed.stderr)
+  }
+
+  process.stdout.write(`Tag ${tag} is present locally and on origin.\n`)
 
   const releaseExists = run('gh', ['release', 'view', tag]).status === 0
   if (!releaseExists) {
