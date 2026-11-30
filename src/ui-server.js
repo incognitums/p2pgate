@@ -73,6 +73,19 @@ async function api (path) {
   return res.json()
 }
 
+async function apiCommand (payload) {
+  const res = await fetch('/api/command', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + token,
+      'content-type': 'application/json',
+      'x-p2pgate-ui': '1'
+    },
+    body: JSON.stringify(payload)
+  })
+  return res.json().catch(() => ({ ok: false, error: 'HTTP ' + res.status }))
+}
+
 function el (id) { return document.getElementById(id) }
 function esc (value) {
   return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -109,15 +122,33 @@ function render (s) {
     '<div class="card"><h2>Mux</h2><div class="big">' + esc(mux.channels || 0) + '</div><div class="muted">' + esc(mux.carriers || 0) + ' carriers</div></div>' +
     '<div class="card"><h2>Traffic in</h2><div class="big">' + bytes(t.totalIn) + '</div></div>' +
     '<div class="card"><h2>Traffic out</h2><div class="big">' + bytes(t.totalOut) + '</div></div>' +
-    '<div class="card"><h2>Targets</h2><div class="big">' + esc((s.targets || []).length) + '</div><div class="muted">default ' + esc(s.defaultTarget) + '</div></div>' +
+    '<div class="card"><h2>Targets</h2><div class="big">' + esc((s.targets || []).length) + '</div><div class="muted">default marked ★</div></div>' +
     '</div>' +
     '<div class="card" style="margin-top:.75rem"><h2>Active streams</h2>' +
     (rows ? '<table><thead><tr><th>target</th><th>kind</th><th>in</th><th>out</th><th>age</th></tr></thead><tbody>' + rows + '</tbody></table>'
       : '<div class="empty">no active streams</div>') +
     '</div>' +
     '<div class="card" style="margin-top:.75rem"><h2>Targets</h2>' +
-    ((s.targets || []).map((name) => '<div class="row"><span>' + esc(name) + '</span><span class="pill">' + (name === s.defaultTarget ? 'default' : 'target') + '</span></div>').join('') || '<div class="empty">none</div>') +
+    ((s.targets || []).map((name) => '<div class="row"><span>' + (name === s.defaultTarget ? '★ ' : '') + esc(name) + '</span></div>').join('') || '<div class="empty">none</div>') +
     '</div>'
+}
+
+function renderActions (s) {
+  const keys = Array.isArray(s.activeKeys) ? s.activeKeys : []
+  const rows = keys.map((key) => {
+    const short = key.slice(0, 8) + '…' + key.slice(-6)
+    return '<div class="row"><span>' + esc(short) + '</span>' +
+      '<button data-action="revoke" data-key="' + esc(key) + '">Revoke</button></div>'
+  }).join('')
+
+  const pin = s.sessionPinAvailable
+    ? '<button data-action="pin">Show PIN</button> <span id="pin-value" class="muted"></span>'
+    : '<div class="empty">Session PIN is not enabled</div>'
+
+  el('app').insertAdjacentHTML('beforeend',
+    '<div class="card" style="margin-top:.75rem"><h2>Sessions</h2>' +
+    (rows || '<div class="empty">no active clients</div>') + '</div>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Session PIN</h2>' + pin + '</div>')
 }
 
 async function tick () {
@@ -126,6 +157,7 @@ async function tick () {
     el('login').classList.add('hidden')
     el('app').classList.remove('hidden')
     render(s)
+    renderActions(s)
   } catch (err) {
     if (err.message === 'unauthorized') showLogin()
   }
@@ -157,6 +189,29 @@ el('save').addEventListener('click', () => {
   el('error').classList.add('hidden')
   history.replaceState(null, '', '/')
   start()
+})
+
+el('app').addEventListener('click', async (event) => {
+  if (!event.target || !event.target.closest) return
+  const button = event.target.closest('button[data-action]')
+  if (!button) return
+  const action = button.getAttribute('data-action')
+
+  try {
+    if (action === 'revoke') {
+      if (!confirm('Revoke this client?')) return
+      const result = await apiCommand({ cmd: 'revoke', key: button.getAttribute('data-key') })
+      if (!result.ok) alert(result.message || result.error)
+    } else if (action === 'pin') {
+      const result = await apiCommand({ cmd: 'pin' })
+      const target = el('pin-value')
+      if (target) target.textContent = result.ok ? result.formatted : (result.message || result.error)
+      if (!result.ok) alert(result.message || result.error)
+    }
+    tick()
+  } catch (err) {
+    alert(err.message === 'unauthorized' ? 'Token expired; reload the page' : err.message)
+  }
 })
 
 const fromHash = readHashToken()
@@ -295,6 +350,31 @@ self.addEventListener('fetch', (event) => {
 })
 `
 
+function readJsonBody(req, limit = 4096) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('body too large'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+      } catch (err) {
+        reject(err)
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
 function safeEqual(a, b) {
   const left = Buffer.from(String(a))
   const right = Buffer.from(String(b))
@@ -319,6 +399,7 @@ function redactStatus(status) {
     targets: status.targets,
     defaultTarget: status.defaultTarget,
     activeConnections: status.activeConnections,
+    activeKeys: Array.isArray(status.activeKeys) ? status.activeKeys : [],
     blockedCount: status.blockedCount,
     sessionPinAvailable: status.sessionPinAvailable,
     uptimeMs: status.uptimeMs,
@@ -344,11 +425,11 @@ function redactStatus(status) {
 
 async function startUiServer(options = {}) {
   const port = Number.isInteger(options.port) ? options.port : 0
-  const getStatus = options.getStatus
+  const command = options.command
   const log = typeof options.log === 'function' ? options.log : () => {}
 
-  if (typeof getStatus !== 'function') {
-    throw new Error('ui server requires getStatus')
+  if (typeof command !== 'function') {
+    throw new Error('ui server requires a command handler')
   }
 
   const token = crypto.randomBytes(24).toString('hex')
@@ -368,7 +449,7 @@ async function startUiServer(options = {}) {
       }
 
       try {
-        const status = await getStatus()
+        const status = await command({ cmd: 'status' })
         const body = JSON.stringify(redactStatus(status))
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
@@ -378,6 +459,60 @@ async function startUiServer(options = {}) {
         res.end(body)
       } catch (err) {
         log(`ui status failed: ${err.message}`)
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"INTERNAL"}')
+      }
+      return
+    }
+
+    if (pathname === '/api/command') {
+      if (req.method !== 'POST') {
+        res.writeHead(405, { allow: 'POST', 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"METHOD_NOT_ALLOWED"}')
+        return
+      }
+
+      if (!safeEqual(tokenFrom(req) || '', token)) {
+        res.writeHead(401, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"UNAUTHORIZED"}')
+        return
+      }
+
+      if (req.headers['x-p2pgate-ui'] !== '1') {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"FORBIDDEN"}')
+        return
+      }
+
+      let body
+      try {
+        body = await readJsonBody(req)
+      } catch {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"BAD_REQUEST"}')
+        return
+      }
+
+      const allowed = body && (body.cmd === 'revoke' || body.cmd === 'pin')
+      if (!allowed) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"COMMAND_NOT_ALLOWED"}')
+        return
+      }
+
+      const request = body.cmd === 'revoke'
+        ? { cmd: 'revoke', key: String(body.key || '') }
+        : { cmd: 'pin' }
+
+      try {
+        const result = await command(request)
+        res.writeHead(result && result.ok ? 200 : 400, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store'
+        })
+        res.end(JSON.stringify(result))
+      } catch (err) {
+        log(`ui command failed: ${err.message}`)
         res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
         res.end('{"ok":false,"error":"INTERNAL"}')
       }

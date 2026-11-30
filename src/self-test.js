@@ -2659,7 +2659,8 @@ async function main() {
         sendStartupAlert: false,
         interactive: false,
         controlSocket: false,
-        uiPort: 0
+        uiPort: 0,
+        uiTarget: true
       })
 
       assert.ok(uiServer.ui && uiServer.ui.port > 0)
@@ -2674,6 +2675,9 @@ async function main() {
       const worker = await fetch(`${uiServer.ui.url}sw.js`)
       assert.equal(worker.status, 200)
 
+      const icon = await fetch(`${uiServer.ui.url}icon-512.png`)
+      assert.equal(icon.status, 200)
+
       const denied = await fetch(`${uiServer.ui.url}api/status`)
       assert.equal(denied.status, 401)
 
@@ -2684,9 +2688,50 @@ async function main() {
       const uiStatus = await allowed.json()
       assert.equal(uiStatus.mode, 'server')
       assert.ok(Array.isArray(uiStatus.targets))
+      assert.ok(uiStatus.targets.includes('__ui'))
+
+      const commandUrl = `${uiServer.ui.url}api/command`
+      const noHeader = await fetch(commandUrl, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${uiServer.ui.token}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ cmd: 'revoke', key: 'a'.repeat(64) })
+      })
+      assert.equal(noHeader.status, 403)
+
+      const badKey = await fetch(commandUrl, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${uiServer.ui.token}`,
+          'content-type': 'application/json',
+          'x-p2pgate-ui': '1'
+        },
+        body: JSON.stringify({ cmd: 'revoke', key: 'nope' })
+      })
+      assert.equal(badKey.status, 400)
+
+      const pinResult = await fetch(commandUrl, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${uiServer.ui.token}`,
+          'content-type': 'application/json',
+          'x-p2pgate-ui': '1'
+        },
+        body: JSON.stringify({ cmd: 'pin' })
+      })
+      const pinBody = await pinResult.json()
+      if (pinResult.status === 200) {
+        assert.equal(pinBody.ok, true)
+        assert.equal(typeof pinBody.formatted, 'string')
+      } else {
+        assert.equal(pinResult.status, 400)
+        assert.equal(pinBody.error, 'NO_SESSION_PIN')
+      }
 
       await uiServer.close()
-      checks.push('PWA status UI is token-gated')
+      checks.push('PWA status UI is token-gated and exposes __ui')
     }
 
     // fast-path cannot negotiate mux: must fall back, not break

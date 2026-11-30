@@ -904,12 +904,20 @@ p2pgate connect --link 'p2pgate://...'
 ```sh
 p2pgate server --ui 8787
 # 📱 UI: http://127.0.0.1:8787/#t=<token>
+
+# expose the UI through the tunnel as a target
+p2pgate server --ui 8787 --ui-target
+# from another device:
+p2pgate connect --target __ui --port 8788
+# then open http://127.0.0.1:8788/#t=<token>
 ```
 
-- read-only status page served on `127.0.0.1` (no hosting, no domain, no TLS setup)
+- status page served on `127.0.0.1` (no hosting, no domain, no TLS setup)
 - the token is generated per process, placed in the URL fragment and stored in the browser
 - installable as a PWA on Android/Chrome; works in any desktop browser
 - shows uptime, connections, mux carriers/channels, traffic and active streams
+- actions: revoke an active client, show the Session PIN (when enabled)
+- `--ui-target` adds a `__ui` target so a client can reach the UI through the tunnel
 - iOS: Add to Home Screen works, but the phone must be able to reach `127.0.0.1` on the machine running the server
 
 ---

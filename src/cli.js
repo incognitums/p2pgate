@@ -60,11 +60,13 @@ const HELP_TEXT = `p2pgate v${version} — อุโมงค์ TCP/UDP แบ�
 
 การใช้งาน:
   p2pgate server [--config <path>] [--port <targetPort>] [--compress] [--ui <port>]
+      [--ui-target]
       เริ่มเซิร์ฟเวอร์ ครั้งแรกจะสร้าง config, masterSecret
       และ connection password ให้อัตโนมัติ
       --port: เปลี่ยนพอร์ตปลายทางเฉพาะรอบนี้ (ไม่บันทึก)
       --compress: ยอมรับ mux channel ที่บีบอัดข้อมูล (ปิดเป็นค่าเริ่มต้น)
       --ui: เปิดหน้า status บน 127.0.0.1:<port> (ติดตั้งเป็น PWA ได้)
+      --ui-target: เพิ่ม target __ui ให้ client เปิด UI ผ่านท่อได้
 
   p2pgate connect [-s <masterSecret>] [-p <password>] [--port <localPort>]
       [--target <name>] [--socks5 <port>] [--mux | --no-mux] [--compress]
@@ -792,7 +794,13 @@ async function commandServer(values) {
     }
   }
 
-  const server = await startServer(config, { ttlMs, idleMs, once, uiPort })
+  const server = await startServer(config, {
+    ttlMs,
+    idleMs,
+    once,
+    uiPort,
+    uiTarget: values['ui-target'] === true
+  })
   const address = server.currentPublicKeyHex()
 
   process.stdout.write(t('\n✅ เซิร์ฟเวอร์พร้อมทำงานแล้ว\n', '\n✅ Server is ready\n'))
@@ -830,6 +838,14 @@ async function commandServer(values) {
       '   เปิดบนมือถือ/เบราว์เซอร์ (token อยู่ใน URL, เก็บเป็นความลับ)\n',
       '   Open on a phone/browser (token is in the URL; keep it secret)\n'
     ))
+    if (values['ui-target'] === true) {
+      process.stdout.write(t(
+        '   จากอีกเครื่อง: p2pgate connect --target __ui --port 8788\n' +
+          `   แล้วเปิด http://127.0.0.1:8788/#t=${server.ui.token}\n`,
+        '   From another device: p2pgate connect --target __ui --port 8788\n' +
+          `   then open http://127.0.0.1:8788/#t=${server.ui.token}\n`
+      ))
+    }
   }
   process.stdout.write('\n')
   process.stdout.write(t('กด Ctrl+C เพื่อหยุดอย่างปลอดภัย\n', 'Press Ctrl+C to stop safely\n'))
@@ -2668,6 +2684,7 @@ async function main(argv) {
         config: { type: 'string', short: 'c' },
         port: { type: 'string' },
         ui: { type: 'string' },
+        'ui-target': { type: 'boolean' },
         'target-port': { type: 'string' },
         target: { type: 'string' },
         socks5: { type: 'string' },

@@ -2342,10 +2342,19 @@ async function startServer(config, options = {}) {
   if (Number.isInteger(options.uiPort) && options.uiPort >= 0) {
     ui = await startUiServer({
       port: options.uiPort,
-      getStatus: () => controlHandler({ cmd: 'status' }),
+      command: (request) => controlHandler(request),
       log: writeLog
     })
     writeLog(`UI listening on ${ui.url}`)
+
+    if (options.uiTarget === true) {
+      targetDefs.set('__ui', {
+        name: '__ui',
+        host: '127.0.0.1',
+        port: ui.port,
+        allow: null
+      })
+    }
   }
 
   if (telegram && options.sendStartupAlert !== false) {
