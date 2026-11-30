@@ -6,6 +6,7 @@
 
 const crypto = require('node:crypto')
 const http = require('node:http')
+const zlib = require('node:zlib')
 const { timingSafeEqual } = require('node:crypto')
 
 const APP_HTML = `<!doctype html>
@@ -168,6 +169,92 @@ start()
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {})
 `
 
+const CRC_TABLE = (() => {
+  const table = new Int32Array(256)
+  for (let n = 0; n < 256; n += 1) {
+    let c = n
+    for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1)
+    table[n] = c
+  }
+  return table
+})()
+
+function crc32(buffer) {
+  let crc = -1
+  for (let i = 0; i < buffer.length; i += 1) {
+    crc = CRC_TABLE[(crc ^ buffer[i]) & 0xFF] ^ (crc >>> 8)
+  }
+  return (crc ^ -1) >>> 0
+}
+
+function pngChunk(type, data) {
+  const typeBuffer = Buffer.from(type, 'ascii')
+  const length = Buffer.allocUnsafe(4)
+  length.writeUInt32BE(data.length, 0)
+  const crcInput = Buffer.concat([typeBuffer, data])
+  const crc = Buffer.allocUnsafe(4)
+  crc.writeUInt32BE(crc32(crcInput), 0)
+  return Buffer.concat([length, typeBuffer, data, crc])
+}
+
+function makeIconPng(size) {
+  const stride = size * 4 + 1
+  const raw = Buffer.allocUnsafe(stride * size)
+  const cx = size / 2
+  const cy = size / 2
+  const radius = size * 0.30
+  const dotX = size * 0.66
+  const dotY = size * 0.70
+  const dotR = size * 0.075
+
+  for (let y = 0; y < size; y += 1) {
+    const row = y * stride
+    raw[row] = 0
+    for (let x = 0; x < size; x += 1) {
+      const offset = row + 1 + x * 4
+      let r = 11
+      let g = 18
+      let b = 32
+
+      const dx = x - cx
+      const dy = y - cy
+      if (dx * dx + dy * dy <= radius * radius) {
+        r = 96; g = 165; b = 250
+      }
+
+      const gx = x - dotX
+      const gy = y - dotY
+      if (gx * gx + gy * gy <= dotR * dotR) {
+        r = 34; g = 197; b = 94
+      }
+
+      raw[offset] = r
+      raw[offset + 1] = g
+      raw[offset + 2] = b
+      raw[offset + 3] = 255
+    }
+  }
+
+  const ihdr = Buffer.allocUnsafe(13)
+  ihdr.writeUInt32BE(size, 0)
+  ihdr.writeUInt32BE(size, 4)
+  ihdr[8] = 8
+  ihdr[9] = 6
+  ihdr[10] = 0
+  ihdr[11] = 0
+  ihdr[12] = 0
+
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlib.deflateSync(raw, { level: 9 })),
+    pngChunk('IEND', Buffer.alloc(0))
+  ])
+}
+
+const ICON_192 = makeIconPng(192)
+const ICON_512 = makeIconPng(512)
+
 const MANIFEST = JSON.stringify({
   name: 'p2pgate',
   short_name: 'p2pgate',
@@ -178,7 +265,9 @@ const MANIFEST = JSON.stringify({
   background_color: '#0b1220',
   theme_color: '#0b1220',
   icons: [
-    { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
+    { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+    { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'maskable' }
   ]
 })
 
@@ -190,7 +279,7 @@ const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 
 const SW = `'use strict'
 const CACHE = 'p2pgate-ui-v1'
-const SHELL = ['/', '/app.js', '/manifest.webmanifest', '/icon.svg']
+const SHELL = ['/', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)))
   self.skipWaiting()
@@ -300,7 +389,9 @@ async function startUiServer(options = {}) {
       '/app.js': ['text/javascript; charset=utf-8', APP_JS],
       '/manifest.webmanifest': ['application/manifest+json; charset=utf-8', MANIFEST],
       '/sw.js': ['text/javascript; charset=utf-8', SW],
-      '/icon.svg': ['image/svg+xml', ICON]
+      '/icon.svg': ['image/svg+xml', ICON],
+      '/icon-192.png': ['image/png', ICON_192],
+      '/icon-512.png': ['image/png', ICON_512]
     }
 
     const entry = staticFiles[pathname]
