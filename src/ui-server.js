@@ -197,13 +197,35 @@ async function renderShares () {
   }
 }
 
+function formState () {
+  const port = el('share-port')
+  const ttl = el('share-ttl')
+  return {
+    port: port ? port.value : '',
+    ttl: ttl ? ttl.value : '',
+    focused: Boolean(port && port === document.activeElement) ||
+      Boolean(ttl && ttl === document.activeElement)
+  }
+}
+
+function restoreForm (state) {
+  const port = el('share-port')
+  const ttl = el('share-ttl')
+  if (port && state.port) port.value = state.port
+  if (ttl && state.ttl) ttl.value = state.ttl
+}
+
 async function tick () {
+  const form = formState()
+  if (form.focused) return
+
   try {
     const s = await api('/api/status')
     el('login').classList.add('hidden')
     el('app').classList.remove('hidden')
     render(s)
     renderActions(s)
+    restoreForm(form)
     await renderShares()
   } catch (err) {
     if (err.message === 'unauthorized') showLogin()
