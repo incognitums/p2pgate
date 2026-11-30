@@ -2636,6 +2636,59 @@ async function main() {
       await shared.close()
     }
 
+    // PWA status UI (read-only, token-gated)
+    {
+      const uiServer = await startServer({
+        mode: 'server',
+        masterSecret: crypto.randomBytes(32).toString('hex'),
+        authMode: 'password',
+        targetHost: '127.0.0.1',
+        targetPort: echoPort,
+        localPort: 8022,
+        clientKeyPath: path.join(tempDir, 'ui-server-key.json'),
+        allowedClientKeys: [],
+        verificationMode: 'hybrid',
+        trustedDevicesFile: path.join(tempDir, 'ui-devices'),
+        auditLog: { enabled: false },
+        customBootstrap: bootstrap,
+        authPin: { enabled: true, unattended: unattendedVerifier },
+        telegramAlert: { enabled: false, botToken: '', chatId: '' }
+      }, {
+        log: quiet,
+        showSessionPin: false,
+        sendStartupAlert: false,
+        interactive: false,
+        controlSocket: false,
+        uiPort: 0
+      })
+
+      assert.ok(uiServer.ui && uiServer.ui.port > 0)
+
+      const page = await fetch(uiServer.ui.url)
+      assert.equal(page.status, 200)
+      assert.ok((await page.text()).includes('p2pgate'))
+
+      const manifest = await fetch(`${uiServer.ui.url}manifest.webmanifest`)
+      assert.equal(manifest.status, 200)
+
+      const worker = await fetch(`${uiServer.ui.url}sw.js`)
+      assert.equal(worker.status, 200)
+
+      const denied = await fetch(`${uiServer.ui.url}api/status`)
+      assert.equal(denied.status, 401)
+
+      const allowed = await fetch(`${uiServer.ui.url}api/status`, {
+        headers: { authorization: `Bearer ${uiServer.ui.token}` }
+      })
+      assert.equal(allowed.status, 200)
+      const uiStatus = await allowed.json()
+      assert.equal(uiStatus.mode, 'server')
+      assert.ok(Array.isArray(uiStatus.targets))
+
+      await uiServer.close()
+      checks.push('PWA status UI is token-gated')
+    }
+
     // fast-path cannot negotiate mux: must fall back, not break
     const fastMuxSecret = crypto.randomBytes(32).toString('hex')
     const fastMuxControlPath = controlPathFor('muxfast')

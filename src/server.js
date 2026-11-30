@@ -67,6 +67,7 @@ const {
   writeAndFlush,
   guardDecompressor
 } = require('./compress')
+const { startUiServer } = require('./ui-server')
 const {
   defaultControlSocketPath,
   defaultControlTokenPath,
@@ -752,6 +753,7 @@ async function startServer(config, options = {}) {
   let idleSince = Date.now()
   let control = null
   let controlTokenPath = null
+  let ui = null
 
   function sendIntrusionAlert(remotePublicKeyHex) {
     if (!telegram) return
@@ -2136,6 +2138,16 @@ async function startServer(config, options = {}) {
       }
     }
 
+    if (ui !== null) {
+      const activeUi = ui
+      ui = null
+      try {
+        await activeUi.close()
+      } catch {
+        // Best effort during shutdown.
+      }
+    }
+
     if (controlTokenPath !== null) {
       await removeControlToken(controlTokenPath)
       controlTokenPath = null
@@ -2327,6 +2339,15 @@ async function startServer(config, options = {}) {
     }
   }
 
+  if (Number.isInteger(options.uiPort) && options.uiPort >= 0) {
+    ui = await startUiServer({
+      port: options.uiPort,
+      getStatus: () => controlHandler({ cmd: 'status' }),
+      log: writeLog
+    })
+    writeLog(`UI listening on ${ui.url}`)
+  }
+
   if (telegram && options.sendStartupAlert !== false) {
     const text = [
       '✅ p2pgate server เริ่มทำงานแล้ว',
@@ -2352,6 +2373,7 @@ async function startServer(config, options = {}) {
 
   return {
     dht,
+    ui,
     get currentSlot() {
       return currentSlot
     },

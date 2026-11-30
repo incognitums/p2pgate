@@ -877,6 +877,19 @@ p2pgate connect --link 'p2pgate://...'
 - แสดง QR ใน terminal ถ้าติดตั้ง `qrencode`
 - สเปก: [`docs/specs/share.md`](https://github.com/incognitums/p2pgate/blob/main/docs/specs/share.md)
 
+## 9.14) Local status UI / PWA (`--ui`)
+
+```sh
+p2pgate server --ui 8787
+# 📱 UI: http://127.0.0.1:8787/#t=<token>
+```
+
+- หน้า status แบบอ่านอย่างเดียว บน `127.0.0.1` (ไม่ต้อง host/โดเมน/ตั้ง TLS)
+- token สร้างใหม่ต่อโปรเซส อยู่ใน URL fragment และเก็บในเบราว์เซอร์
+- ติดตั้งเป็น PWA บน Android/Chrome ได้ และใช้ได้บนเบราว์เซอร์เดสก์ท็อป
+- แสดง uptime, connections, mux carriers/channels, traffic และ active streams
+- iOS: Add to Home Screen ได้ แต่ต้องเข้าถึง `127.0.0.1` ของเครื่องที่รัน server ได้
+
 ---
 
 ## 10) สิ่งที่ต้องมี

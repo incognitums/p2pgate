@@ -59,11 +59,12 @@ const { version } = require('../package.json')
 const HELP_TEXT = `p2pgate v${version} — อุโมงค์ TCP/UDP แบบ P2P สำหรับ SSH และ service บน loopback (HyperDHT)
 
 การใช้งาน:
-  p2pgate server [--config <path>] [--port <targetPort>] [--compress]
+  p2pgate server [--config <path>] [--port <targetPort>] [--compress] [--ui <port>]
       เริ่มเซิร์ฟเวอร์ ครั้งแรกจะสร้าง config, masterSecret
       และ connection password ให้อัตโนมัติ
       --port: เปลี่ยนพอร์ตปลายทางเฉพาะรอบนี้ (ไม่บันทึก)
       --compress: ยอมรับ mux channel ที่บีบอัดข้อมูล (ปิดเป็นค่าเริ่มต้น)
+      --ui: เปิดหน้า status บน 127.0.0.1:<port> (ติดตั้งเป็น PWA ได้)
 
   p2pgate connect [-s <masterSecret>] [-p <password>] [--port <localPort>]
       [--target <name>] [--socks5 <port>] [--mux | --no-mux] [--compress]
@@ -781,7 +782,17 @@ async function commandServer(values) {
     config.compress = { ...(config.compress || {}), enabled: compressFlag }
   }
 
-  const server = await startServer(config, { ttlMs, idleMs, once })
+  let uiPort
+  if (values.ui !== undefined) {
+    uiPort = Number(values.ui)
+    if (!Number.isInteger(uiPort) || uiPort < 1 || uiPort > 65535) {
+      const err = new Error('--ui must be a port between 1 and 65535')
+      err.code = 'PORT_INVALID'
+      throw err
+    }
+  }
+
+  const server = await startServer(config, { ttlMs, idleMs, once, uiPort })
   const address = server.currentPublicKeyHex()
 
   process.stdout.write(t('\n✅ เซิร์ฟเวอร์พร้อมทำงานแล้ว\n', '\n✅ Server is ready\n'))
@@ -809,7 +820,18 @@ async function commandServer(values) {
     `   อุปกรณ์ที่ลงทะเบียน: ${server.registrySize} รายการ\n`,
     `   Registered devices: ${server.registrySize}\n`
   ))
-  process.stdout.write(`   Public Key: ${address}\n\n`)
+  process.stdout.write(`   Public Key: ${address}\n`)
+  if (server.ui) {
+    process.stdout.write(t(
+      `\n📱 UI: ${server.ui.url}#t=${server.ui.token}\n`,
+      `\n📱 UI: ${server.ui.url}#t=${server.ui.token}\n`
+    ))
+    process.stdout.write(t(
+      '   เปิดบนมือถือ/เบราว์เซอร์ (token อยู่ใน URL, เก็บเป็นความลับ)\n',
+      '   Open on a phone/browser (token is in the URL; keep it secret)\n'
+    ))
+  }
+  process.stdout.write('\n')
   process.stdout.write(t('กด Ctrl+C เพื่อหยุดอย่างปลอดภัย\n', 'Press Ctrl+C to stop safely\n'))
 
   const signal = await waitForShutdownSignal()
@@ -2645,6 +2667,7 @@ async function main(argv) {
       options: {
         config: { type: 'string', short: 'c' },
         port: { type: 'string' },
+        ui: { type: 'string' },
         'target-port': { type: 'string' },
         target: { type: 'string' },
         socks5: { type: 'string' },

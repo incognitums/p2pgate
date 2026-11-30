@@ -899,6 +899,19 @@ p2pgate connect --link 'p2pgate://...'
 - prints a terminal QR when `qrencode` is installed
 - spec: [`docs/specs/share.md`](https://github.com/incognitums/p2pgate/blob/main/docs/specs/share.md)
 
+## 9.14) Local status UI / PWA (`--ui`)
+
+```sh
+p2pgate server --ui 8787
+# 📱 UI: http://127.0.0.1:8787/#t=<token>
+```
+
+- read-only status page served on `127.0.0.1` (no hosting, no domain, no TLS setup)
+- the token is generated per process, placed in the URL fragment and stored in the browser
+- installable as a PWA on Android/Chrome; works in any desktop browser
+- shows uptime, connections, mux carriers/channels, traffic and active streams
+- iOS: Add to Home Screen works, but the phone must be able to reach `127.0.0.1` on the machine running the server
+
 ---
 
 ## 10) Requirements

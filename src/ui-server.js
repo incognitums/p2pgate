@@ -1,0 +1,341 @@
+'use strict'
+
+// Local web UI (PWA) for a running p2pgate server. Binds 127.0.0.1 only; the token is
+// generated per process and printed in the URL fragment, so it is never sent in the
+// request line. MVP: read-only status.
+
+const crypto = require('node:crypto')
+const http = require('node:http')
+const { timingSafeEqual } = require('node:crypto')
+
+const APP_HTML = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>p2pgate</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1220">
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--card:#121b2e;--line:#22304d;--fg:#e8eefc;--muted:#93a4c4;--ok:#22c55e;--warn:#f59e0b}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);padding:1rem;padding-bottom:calc(1rem + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:.6rem;margin-bottom:1rem}
+h1{font-size:1.1rem;margin:0}
+.badge{margin-left:auto;font-size:.8rem;color:var(--muted)}
+.grid{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.85rem}
+.card h2{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 .35rem;font-weight:600}
+.big{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.row{display:flex;justify-content:space-between;gap:.5rem;padding:.3rem 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.muted{color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:.85rem}
+th,td{text-align:left;padding:.35rem 0;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+th{color:var(--muted);font-weight:600}
+.empty{color:var(--muted);padding:.5rem 0}
+button{font:inherit;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:.6rem .9rem}
+input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:.6rem;width:100%}
+.login{max-width:420px;margin:12vh auto}
+.login p{color:var(--muted);font-size:.9rem}
+.hidden{display:none}
+.pill{display:inline-block;padding:.1rem .45rem;border-radius:999px;background:#1b2a44;color:var(--muted);font-size:.75rem}
+</style></head><body>
+<header><h1>p2pgate</h1><span class="badge" id="mode"></span></header>
+<main id="app" class="hidden"></main>
+<section id="login" class="login">
+  <div class="card">
+    <h2>Control token</h2>
+    <p>Paste the token from the server's <code>UI:</code> line. It is stored only in this browser.</p>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="token">
+    <p><button id="save">Connect</button></p>
+    <p id="error" class="hidden" style="color:#f87171"></p>
+  </div>
+</section>
+<script src="/app.js"></script>
+</body></html>`
+
+const APP_JS = `'use strict'
+const KEY = 'p2pgate.ui.token'
+let token = null
+let timer = null
+
+function readHashToken () {
+  const match = location.hash.match(/[#&]t=([0-9a-f]{8,128})/)
+  return match ? match[1] : null
+}
+
+async function api (path) {
+  const res = await fetch(path, { headers: { authorization: 'Bearer ' + token }, cache: 'no-store' })
+  if (res.status === 401) throw new Error('unauthorized')
+  if (!res.ok) throw new Error('HTTP ' + res.status)
+  return res.json()
+}
+
+function el (id) { return document.getElementById(id) }
+function esc (value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+}
+function bytes (n) {
+  n = Number(n) || 0
+  const units = ['B','KB','MB','GB','TB']
+  let i = 0
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++ }
+  return n.toFixed(n >= 10 || i === 0 ? 0 : 1) + ' ' + units[i]
+}
+function ago (ms) {
+  const s = Math.max(0, Math.floor(Number(ms) / 1000))
+  if (s < 60) return s + 's'
+  const m = Math.floor(s / 60)
+  if (m < 60) return m + 'm'
+  const h = Math.floor(m / 60)
+  if (h < 24) return h + 'h ' + (m % 60) + 'm'
+  return Math.floor(h / 24) + 'd ' + (h % 24) + 'h'
+}
+
+function render (s) {
+  el('mode').textContent = s.mode + ' · ' + s.verificationMode + ' · ' + s.authMode
+  const t = s.traffic || {}
+  const mux = t.mux || {}
+  const active = Array.isArray(t.active) ? t.active : []
+  const rows = active.map((r) => '<tr><td>' + esc(r.target) + '</td><td>' + esc(r.kind) + '</td><td>' +
+    bytes(r.in) + '</td><td>' + bytes(r.out) + '</td><td>' + esc(ago(Date.now() - new Date(r.startedAt).getTime())) + '</td></tr>').join('')
+
+  el('app').innerHTML =
+    '<div class="grid">' +
+    '<div class="card"><h2>Uptime</h2><div class="big">' + esc(ago(s.uptimeMs)) + '</div></div>' +
+    '<div class="card"><h2>Connections</h2><div class="big">' + esc(s.activeConnections) + '</div><div class="muted">blocked ' + esc(s.blockedCount) + '</div></div>' +
+    '<div class="card"><h2>Mux</h2><div class="big">' + esc(mux.channels || 0) + '</div><div class="muted">' + esc(mux.carriers || 0) + ' carriers</div></div>' +
+    '<div class="card"><h2>Traffic in</h2><div class="big">' + bytes(t.totalIn) + '</div></div>' +
+    '<div class="card"><h2>Traffic out</h2><div class="big">' + bytes(t.totalOut) + '</div></div>' +
+    '<div class="card"><h2>Targets</h2><div class="big">' + esc((s.targets || []).length) + '</div><div class="muted">default ' + esc(s.defaultTarget) + '</div></div>' +
+    '</div>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Active streams</h2>' +
+    (rows ? '<table><thead><tr><th>target</th><th>kind</th><th>in</th><th>out</th><th>age</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      : '<div class="empty">no active streams</div>') +
+    '</div>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Targets</h2>' +
+    ((s.targets || []).map((name) => '<div class="row"><span>' + esc(name) + '</span><span class="pill">' + (name === s.defaultTarget ? 'default' : 'target') + '</span></div>').join('') || '<div class="empty">none</div>') +
+    '</div>'
+}
+
+async function tick () {
+  try {
+    const s = await api('/api/status')
+    el('login').classList.add('hidden')
+    el('app').classList.remove('hidden')
+    render(s)
+  } catch (err) {
+    if (err.message === 'unauthorized') showLogin()
+  }
+}
+
+function showLogin () {
+  el('login').classList.remove('hidden')
+  el('app').classList.add('hidden')
+  if (timer) { clearInterval(timer); timer = null }
+}
+
+function start () {
+  token = localStorage.getItem(KEY)
+  if (!token) { showLogin(); return }
+  tick().then(() => {
+    if (!timer) timer = setInterval(tick, 5000)
+  })
+}
+
+el('save').addEventListener('click', () => {
+  const value = el('token').value.trim()
+  if (!/^[0-9a-f]{8,128}$/.test(value)) {
+    el('error').textContent = 'token looks invalid'
+    el('error').classList.remove('hidden')
+    return
+  }
+  token = value
+  localStorage.setItem(KEY, value)
+  el('error').classList.add('hidden')
+  history.replaceState(null, '', '/')
+  start()
+})
+
+const fromHash = readHashToken()
+if (fromHash) {
+  localStorage.setItem(KEY, fromHash)
+  history.replaceState(null, '', '/')
+}
+
+start()
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {})
+`
+
+const MANIFEST = JSON.stringify({
+  name: 'p2pgate',
+  short_name: 'p2pgate',
+  description: 'p2pgate server status',
+  start_url: '/',
+  scope: '/',
+  display: 'standalone',
+  background_color: '#0b1220',
+  theme_color: '#0b1220',
+  icons: [
+    { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
+  ]
+})
+
+const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="96" fill="#0b1220"/>
+<path d="M150 380V132h96c54 0 88 30 88 78s-34 78-88 78h-40v92z" fill="#60a5fa"/>
+<circle cx="340" cy="352" r="34" fill="#22c55e"/>
+</svg>`
+
+const SW = `'use strict'
+const CACHE = 'p2pgate-ui-v1'
+const SHELL = ['/', '/app.js', '/manifest.webmanifest', '/icon.svg']
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)))
+  self.skipWaiting()
+})
+self.addEventListener('activate', (event) => {
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))))
+  self.clients.claim()
+})
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url)
+  if (url.pathname.startsWith('/api/')) return
+  event.respondWith(caches.match(event.request).then((hit) => hit || fetch(event.request)))
+})
+`
+
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a))
+  const right = Buffer.from(String(b))
+  if (left.length !== right.length) return false
+  return timingSafeEqual(left, right)
+}
+
+function tokenFrom(req) {
+  const header = req.headers.authorization
+  if (typeof header === 'string' && header.startsWith('Bearer ')) return header.slice(7).trim()
+  return null
+}
+
+function redactStatus(status) {
+  const traffic = status.traffic || {}
+  return {
+    ok: status.ok === true,
+    mode: status.mode,
+    verificationMode: status.verificationMode,
+    authMode: status.authMode,
+    targetPort: status.targetPort,
+    targets: status.targets,
+    defaultTarget: status.defaultTarget,
+    activeConnections: status.activeConnections,
+    blockedCount: status.blockedCount,
+    sessionPinAvailable: status.sessionPinAvailable,
+    uptimeMs: status.uptimeMs,
+    listeningSlots: status.listeningSlots,
+    traffic: {
+      totalIn: traffic.totalIn,
+      totalOut: traffic.totalOut,
+      mux: traffic.mux,
+      active: Array.isArray(traffic.active)
+        ? traffic.active.map((entry) => ({
+            id: entry.id,
+            target: entry.target,
+            kind: entry.kind,
+            startedAt: entry.startedAt,
+            in: entry.in,
+            out: entry.out,
+            channels: entry.channels
+          }))
+        : []
+    }
+  }
+}
+
+async function startUiServer(options = {}) {
+  const port = Number.isInteger(options.port) ? options.port : 0
+  const getStatus = options.getStatus
+  const log = typeof options.log === 'function' ? options.log : () => {}
+
+  if (typeof getStatus !== 'function') {
+    throw new Error('ui server requires getStatus')
+  }
+
+  const token = crypto.randomBytes(24).toString('hex')
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    const pathname = url.pathname
+
+    if (pathname === '/api/status') {
+      if (!safeEqual(tokenFrom(req) || '', token)) {
+        res.writeHead(401, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store'
+        })
+        res.end('{"ok":false,"error":"UNAUTHORIZED"}')
+        return
+      }
+
+      try {
+        const status = await getStatus()
+        const body = JSON.stringify(redactStatus(status))
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff'
+        })
+        res.end(body)
+      } catch (err) {
+        log(`ui status failed: ${err.message}`)
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":"INTERNAL"}')
+      }
+      return
+    }
+
+    const staticFiles = {
+      '/': ['text/html; charset=utf-8', APP_HTML],
+      '/app.js': ['text/javascript; charset=utf-8', APP_JS],
+      '/manifest.webmanifest': ['application/manifest+json; charset=utf-8', MANIFEST],
+      '/sw.js': ['text/javascript; charset=utf-8', SW],
+      '/icon.svg': ['image/svg+xml', ICON]
+    }
+
+    const entry = staticFiles[pathname]
+    if (!entry) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('not found')
+      return
+    }
+
+    res.writeHead(200, {
+      'content-type': entry[0],
+      'content-length': Buffer.byteLength(entry[1]),
+      'cache-control': pathname === '/sw.js' ? 'no-cache' : 'no-store',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'",
+      'referrer-policy': 'no-referrer'
+    })
+    res.end(entry[1])
+  })
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(port, '127.0.0.1', resolve)
+  })
+
+  const address = server.address()
+
+  return {
+    port: address.port,
+    url: `http://127.0.0.1:${address.port}/`,
+    token,
+    close: () => new Promise((resolve) => server.close(() => resolve()))
+  }
+}
+
+module.exports = {
+  startUiServer
+}

@@ -76,6 +76,14 @@ inbound port ทำงานบน HyperDHT (Noise) พร้อม SCRAM mutual
 - `compress: "auto"` (สุ่ม 32 KiB/60 ms, ตัดสินครั้งเดียวต่อ process) + bomb guard (4 GiB / 1000×)
 - รายละเอียด + gate ก่อนปล่อย: `docs/spikes/compress-mux.md`
 
+## 2.2 Local UI / PWA (slice 1 บน main, ยังไม่ปล่อย)
+
+- `p2pgate server --ui <port>` → หน้า status อ่านอย่างเดียวบน `127.0.0.1`
+- token ต่อโปรเซส อยู่ใน URL fragment (`#t=...`), เก็บใน localStorage
+- manifest + service worker → ติดตั้ง PWA บน Android/Chrome ได้; เดสก์ท็อปใช้ได้
+- สเปก/slices ถัดไป (actions, share integration): `docs/specs/pwa.md`
+- iOS: ต้องเข้าถึง `127.0.0.1` ของเครื่องที่รัน server (ยังไม่มี client บน iOS)
+
 ตรวจสถานะเร็ว ๆ:
 
 ```powershell
