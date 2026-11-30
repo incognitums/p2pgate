@@ -2673,6 +2673,9 @@ async function main() {
       const manifest = await fetch(`${uiServer.ui.url}manifest.webmanifest`)
       assert.equal(manifest.status, 200)
 
+      const appJs = await (await fetch(`${uiServer.ui.url}app.js`)).text()
+      assert.doesNotThrow(() => new Function(appJs))
+
       const worker = await fetch(`${uiServer.ui.url}sw.js`)
       assert.equal(worker.status, 200)
 

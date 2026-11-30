@@ -2353,6 +2353,7 @@ async function startServer(config, options = {}) {
       port: options.uiPort,
       command: (request) => controlHandler(request),
       shareManager: uiShareManager,
+      tokenPath: options.uiTokenPath,
       log: writeLog
     })
     writeLog(`UI listening on ${ui.url}`)

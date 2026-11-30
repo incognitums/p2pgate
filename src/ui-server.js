@@ -5,7 +5,9 @@
 // request line. MVP: read-only status.
 
 const crypto = require('node:crypto')
+const fs = require('node:fs')
 const http = require('node:http')
+const path = require('node:path')
 const zlib = require('node:zlib')
 const { timingSafeEqual } = require('node:crypto')
 
@@ -261,7 +263,7 @@ el('app').addEventListener('click', async (event) => {
         return
       }
       const result = await apiPost('/api/share', { port, ttlMinutes: ttl })
-      if (result.ok) alert('Share created:\n' + result.share.link)
+      if (result.ok) alert('Share created: ' + result.share.link)
       else alert(result.message || result.error)
     } else if (action === 'revoke-share') {
       if (!confirm('Revoke this share?')) return
@@ -499,6 +501,24 @@ function redactStatus(status) {
   }
 }
 
+function loadOrCreateToken(tokenPath) {
+  if (typeof tokenPath !== 'string' || tokenPath.trim() === '') {
+    return crypto.randomBytes(24).toString('hex')
+  }
+
+  try {
+    const existing = fs.readFileSync(tokenPath, 'utf8').trim()
+    if (/^[0-9a-f]{32,128}$/.test(existing)) return existing
+  } catch {
+    // Create it below.
+  }
+
+  const token = crypto.randomBytes(24).toString('hex')
+  fs.mkdirSync(path.dirname(tokenPath), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(tokenPath, token + '\n', { mode: 0o600 })
+  return token
+}
+
 async function startUiServer(options = {}) {
   const port = Number.isInteger(options.port) ? options.port : 0
   const command = options.command
@@ -509,7 +529,7 @@ async function startUiServer(options = {}) {
     throw new Error('ui server requires a command handler')
   }
 
-  const token = crypto.randomBytes(24).toString('hex')
+  const token = options.token || loadOrCreateToken(options.tokenPath)
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1')

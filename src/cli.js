@@ -799,6 +799,9 @@ async function commandServer(values) {
     idleMs,
     once,
     uiPort,
+    uiTokenPath: uiPort === undefined
+      ? undefined
+      : path.join(path.dirname(configPath), 'ui.token'),
     uiTarget: values['ui-target'] === true,
     uiShareManager: uiPort === undefined
       ? null
