@@ -28,6 +28,7 @@ const {
   unprotectClientKey
 } = require('./keygen')
 const { startServer, AlertRateLimiter } = require('./server')
+const { startShare, encodeShareLink, decodeShareLink } = require('./share')
 const { startClient, resolveMuxEnabled } = require('./client')
 const { AuthGuard } = require('./auth-guard')
 const {
@@ -2525,6 +2526,57 @@ async function main() {
 
     await compressClient.close()
     await compressServer.close()
+
+    // share: isolated listener + link credential
+    {
+      const sampleLink = encodeShareLink({
+        secret: 'a'.repeat(64),
+        password: 'ABCDEFGHJKLMNPQRSTUVWX',
+        target: 'share',
+        port: 8022,
+        expiresAt: Date.now() + 60_000
+      })
+      const decoded = decodeShareLink(sampleLink)
+      assert.equal(decoded.secret, 'a'.repeat(64))
+      assert.equal(decoded.target, 'share')
+      assert.throws(() => decodeShareLink(sampleLink.replace('p2pgate://', 'p2pgate://x')))
+      assert.throws(() => decodeShareLink(encodeShareLink({
+        secret: 'a'.repeat(64),
+        password: 'ABCDEFGHJKLMNPQRSTUVWX',
+        target: 'share',
+        port: 8022,
+        expiresAt: Date.now() - 1_000
+      })), /expired/)
+      checks.push('share link round-trips and rejects expired links')
+
+      const share = await startShare({
+        port: echoPort,
+        ttlMs: 120_000,
+        targetName: 'shared',
+        customBootstrap: bootstrap
+      })
+
+      const shareClient = await startTestClient(
+        unauthorizedKeyPath,
+        share.password,
+        { base: { ...clientBase, masterSecret: share.secret }, target: share.target }
+      )
+      const shareBody = crypto.randomBytes(32 * 1024)
+      assert.deepEqual(await echoThrough(shareClient, shareBody), shareBody)
+      checks.push('share exposes only its target')
+
+      const badTargetClient = await startTestClient(
+        unauthorizedKeyPath,
+        share.password,
+        { base: { ...clientBase, masterSecret: share.secret }, target: 'other' }
+      )
+      await assert.rejects(async () => echoThrough(badTargetClient, Buffer.from('x')))
+      checks.push('share rejects targets it does not expose')
+
+      await badTargetClient.close()
+      await shareClient.close()
+      await share.close()
+    }
 
     // fast-path cannot negotiate mux: must fall back, not break
     const fastMuxSecret = crypto.randomBytes(32).toString('hex')

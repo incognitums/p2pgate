@@ -15,6 +15,7 @@ const {
 } = require('./config-loader')
 const { startServer } = require('./server')
 const { startClient } = require('./client')
+const { decodeShareLink, startShare, DEFAULT_TTL_MS } = require('./share')
 const { runSetupWizard } = require('./setup-wizard')
 const { AuthGuard } = require('./auth-guard')
 const { DeviceRegistry, validateDeviceAddOptions } = require('./device-registry')
@@ -66,12 +67,20 @@ const HELP_TEXT = `p2pgate v${version} — อุโมงค์ TCP/UDP แบ�
 
   p2pgate connect [-s <masterSecret>] [-p <password>] [--port <localPort>]
       [--target <name>] [--socks5 <port>] [--mux | --no-mux] [--compress]
+      [--link 'p2pgate://...']
       เชื่อมต่อจาก Client และสร้าง client key อัตโนมัติ
       --target: เลือก service ที่ประกาศไว้ใน targets ของ Server
       --socks5: เปิด SOCKS5 gateway ในเครื่อง (allowlist อยู่ที่ Server)
       --mux: ใช้ carrier เดียวหลาย channels (ได้ทั้ง password และ trusted device)
       --no-mux: ปิด mux (SOCKS5 เปิด mux เป็นค่าเริ่มต้นตั้งแต่ 1.13.1)
       --compress: ขอให้ mux channel บีบอัดข้อมูล (ต้องเปิดฝั่ง Server ด้วย)
+      --link: ใช้ลิงก์จากคำสั่ง p2pgate share (แทน -s/-p/--target)
+
+  p2pgate share <port> [--ttl 30m] [--target share] [--config <path>]
+      แชร์พอร์ตปลายทางชั่วคราว: สร้าง secret/password ใหม่ + target เดียว
+      แล้วพิมพ์ลิงก์ p2pgate:// สำหรับให้อีกเครื่องเชื่อมต่อ
+      --ttl: อายุของ share (สูงสุด 24h)
+      --target: ชื่อ service ที่จะใช้ในลิงก์ (1-32 ตัวอักษร)
 
   p2pgate setup [--easy] [--mode server|client] [--config <path>]
       ตั้งค่าแบบ advanced
@@ -917,7 +926,85 @@ async function openCliAudit(config) {
   return audit
 }
 
+async function commandShare(values, positionals) {
+  const port = Number(positionals && positionals[0])
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    const err = new Error(t(
+      'ใช้: p2pgate share <port> [--ttl 30m] [--target share]',
+      'usage: p2pgate share <port> [--ttl 30m] [--target share]'
+    ))
+    err.code = 'PORT_INVALID'
+    throw err
+  }
+
+  const ttlMs = parseDurationMs(values.ttl, '--ttl') || DEFAULT_TTL_MS
+  if (ttlMs > 24 * 60 * 60 * 1000) {
+    const err = new Error('--ttl must be at most 24h')
+    err.code = 'CONFIG_INVALID'
+    throw err
+  }
+
+  const targetName = values.target === undefined ? 'share' : String(values.target)
+
+  let customBootstrap = []
+  if (values.config !== undefined) {
+    const parentConfig = await loadConfig(resolveConfigPath(values.config))
+    customBootstrap = Array.isArray(parentConfig.customBootstrap)
+      ? parentConfig.customBootstrap
+      : []
+  }
+
+  const share = await startShare({
+    port,
+    ttlMs,
+    targetName,
+    customBootstrap,
+    log: (message) => process.stderr.write(`${message}\n`)
+  })
+
+  const minutes = Math.round(ttlMs / 60_000)
+  process.stdout.write(t(
+    `\n🔗 Share พร้อมใช้งาน (หมดอายุใน ${minutes} นาที)\n`,
+    `\n🔗 Share ready (expires in ${minutes} min)\n`
+  ))
+  process.stdout.write(`   target: ${targetName} -> 127.0.0.1:${port}\n`)
+  process.stdout.write(`   link:   ${share.link}\n\n`)
+  process.stdout.write(t(
+    '   เชื่อมต่อจากอีกเครื่อง:\n',
+    '   Connect from another device:\n'
+  ))
+  process.stdout.write(`   p2pgate connect --link '${share.link}'\n\n`)
+
+  const reason = await Promise.race([
+    waitForShutdownSignal().then(() => 'signal'),
+    new Promise((resolve) => setTimeout(() => resolve('ttl'), ttlMs))
+  ])
+
+  await share.close()
+
+  process.stdout.write(reason === 'ttl'
+    ? t('⏳ Share หมดอายุแล้ว\n', '⏳ Share expired\n')
+    : t('🛑 ปิด share แล้ว\n', '🛑 Share stopped\n'))
+}
+
 async function commandConnect(values, positionals) {
+  if (values.link !== undefined) {
+    const share = decodeShareLink(String(values.link))
+    if (values.secret || values.password ||
+      values['secret-stdin'] || values['password-stdin'] || values.target) {
+      const err = new Error(t(
+        '--link ใช้ร่วมกับ -s/-p/--target ไม่ได้',
+        '--link cannot be combined with -s/-p/--target'
+      ))
+      err.code = 'CONFIG_INVALID'
+      throw err
+    }
+
+    values.secret = share.secret
+    values.password = share.password
+    values.target = share.target
+  }
+
   const alias = aliasFromPositionals(positionals)
   const hostRecord = alias ? await getHost(alias) : null
   if (values['secret-stdin'] && values['password-stdin']) {
@@ -1014,7 +1101,7 @@ async function commandConnect(values, positionals) {
     throw err
   }
 
-  if (values.password) {
+  if (values.password && values.link === undefined) {
     process.stderr.write(t(
       '⚠️  การใส่ password บน command line อาจถูกเห็นใน shell history/ps\n',
       '⚠️  Passing the password on the command line may expose it in shell history/ps\n'
@@ -2514,6 +2601,7 @@ async function main(argv) {
         'no-mux': { type: 'boolean' },
         compress: { type: 'boolean' },
         'no-compress': { type: 'boolean' },
+        link: { type: 'string' },
         ttl: { type: 'string' },
         idle: { type: 'string' },
         once: { type: 'boolean' },
@@ -2598,6 +2686,9 @@ async function main(argv) {
       return
     case 'connect':
       await commandConnect(values, positionals)
+      return
+    case 'share':
+      await commandShare(values, positionals)
       return
     case 'devices':
       await commandDevices(values, positionals)

@@ -855,6 +855,22 @@ p2pgate connect -s <secret> -p <password> --compress --mux
 "compress": { "enabled": true, "algorithms": ["zstd", "gzip"] }
 ```
 
+## 9.13) แชร์ชั่วคราว (`p2pgate share`)
+
+```sh
+# บนเครื่องที่รัน service
+p2pgate share 8022 --ttl 30m
+
+# บนอีกเครื่อง
+p2pgate connect --link 'p2pgate://...'
+```
+
+- สร้าง **listener แยกต่างหาก** สำหรับพอร์ตเดียว ด้วย secret/password ใหม่
+- ลิงก์ **ไม่มี masterSecret** ของคุณ และหมดอายุตาม `--ttl` (ค่าเริ่มต้น 30m, สูงสุด 24h)
+- กด `Ctrl+C` เพื่อเพิกถอนทันที
+- share ไม่มี control plane และเข้าถึง target อื่นไม่ได้
+- สเปก: [`docs/specs/share.md`](https://github.com/incognitums/p2pgate/blob/main/docs/specs/share.md)
+
 ---
 
 ## 10) สิ่งที่ต้องมี

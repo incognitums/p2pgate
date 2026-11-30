@@ -877,6 +877,22 @@ Config form:
 "compress": { "enabled": true, "algorithms": ["zstd", "gzip"] }
 ```
 
+## 9.13) Temporary sharing (`p2pgate share`)
+
+```sh
+# on the machine that runs the service
+p2pgate share 8022 --ttl 30m
+
+# on the other device
+p2pgate connect --link 'p2pgate://...'
+```
+
+- starts an **isolated listener** for one local port with a fresh rendezvous secret and password
+- the link never contains your `masterSecret`; it expires after `--ttl` (default 30m, max 24h)
+- `Ctrl+C` revokes it immediately
+- the share has no control plane and cannot reach other targets
+- spec: [`docs/specs/share.md`](https://github.com/incognitums/p2pgate/blob/main/docs/specs/share.md)
+
 ---
 
 ## 10) Requirements
