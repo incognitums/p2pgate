@@ -929,10 +929,11 @@ async function openCliAudit(config) {
 }
 
 async function commandShare(values, positionals) {
+  const args = Array.isArray(positionals) ? positionals.slice(1) : []
   const fileRoot = values.file === undefined || values.file === null
     ? null
     : String(values.file)
-  const portText = positionals && positionals[0]
+  const portText = args[0]
   let port
 
   if (portText !== undefined) {
