@@ -138,6 +138,7 @@ async function listDirectory(res, dir, urlPath) {
   const body = `<h1>${escapeHtml(urlPath)}</h1><ul>${rows.join('')}</ul>`
   const script = `<script>
 (function () {
+  if (window.top !== window.self) return
   var key = 'p2pgate.back'
   var m = /[#&]back=([^&]+)/.exec(location.hash)
   if (m) { try { sessionStorage.setItem(key, decodeURIComponent(m[1])) } catch (e) {} }

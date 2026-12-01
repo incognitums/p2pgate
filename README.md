@@ -937,11 +937,11 @@ p2pgate connect --ui 8789
   use the **paste a link** field instead
 - after connecting the page shows target, local port, uptime and active connections, with
   **Open in browser**, **Copy ssh command**, **Scan another** and **Disconnect**
-- if the target speaks HTTP (for example `p2pgate share --file ...`) the browser jumps
-  straight to the file listing; an SSH target stays on the status page and shows
-  `ssh -p <port> localhost` instead of a useless browser link
-- the file listing has a **← Back to p2pgate** button that returns to the client page
-  (the client passes `#back=<ui url>` when it opens the listing)
+- if the target speaks HTTP (for example `p2pgate share --file ...`) the listing opens
+  **inside the app** with its own **← Back** bar — no browser navigation, so the back
+  button Chrome hides in its ⋮ menu is not needed and X is not needed either
+- opening a file (text, image, …) stays inside that viewer; **↻** reloads and **⤢** opens
+  the same URL in a real tab (the file page then shows its own "← Back to p2pgate")
 - the probe sends one HTTP/1.0 request to the local port only; nothing extra leaves the tunnel
 - `--ui` combines with `--link`: `p2pgate connect --ui 8789 --link 'p2pgate://...'` connects
   right away and keeps the UI open

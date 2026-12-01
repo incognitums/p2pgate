@@ -915,9 +915,10 @@ p2pgate connect --ui 8789
   ให้ใช้ช่อง **paste a link** แทน
 - หลังเชื่อมต่อ หน้า status แสดง target, local port, uptime และจำนวน connection
   พร้อมปุ่ม **Open in browser**, **Copy ssh command**, **Scan another**, **Disconnect**
-- ถ้าปลายทางเป็น HTTP (เช่น `p2pgate share --file ...`) เบราว์เซอร์จะกระโดดเข้าหน้าไฟล์ให้เลย
-  ส่วน SSH จะไม่เปิดเบราว์เซอร์ แต่โชว์ `ssh -p <port> localhost` ให้คัดลอก
-- หน้ารายการไฟล์มีปุ่ม **← Back to p2pgate** กลับมาหน้า client ได้ (ส่ง `#back=<ui url>` ไปด้วย)
+- ถ้าปลายทางเป็น HTTP (เช่น `p2pgate share --file ...`) หน้ารายการไฟล์จะเปิด **ในแอป**
+  พร้อมแถบ **← Back** ของเราเอง — ไม่ต้องใช้ปุ่ม back ที่ซ่อนในเมนู ⋮ และไม่ต้องกด X ปิดแท็บ
+- เปิดไฟล์ (ข้อความ/รูป) ต่อได้ในหน้าเดิม; ปุ่ม ↻ โหลดซ้ำ, ⤢ เปิดในแท็บจริง
+  (แท็บนั้นหน้าไฟล์จะมีปุ่ม "← Back to p2pgate" ของตัวเอง)
 - ใช้ร่วมกับ `--link` ได้: `p2pgate connect --ui 8789 --link 'p2pgate://...'`
 - token เก็บที่ `client-ui.token` ข้างไฟล์ config → bookmark/PWA ไม่ต้องกรอกซ้ำ
 - เบราว์เซอร์เปิดท่อเองไม่ได้ (HyperDHT ต้องใช้ UDP socket จริง) — คำสั่งนี้คือ process

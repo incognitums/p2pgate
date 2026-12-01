@@ -51,6 +51,12 @@ video{width:100%;border-radius:12px;background:#000;margin-top:.6rem;aspect-rati
 details{margin-top:.75rem}
 summary{cursor:pointer;color:var(--muted);font-size:.9rem}
 .pill{display:inline-block;padding:.1rem .5rem;border-radius:999px;background:#1b2a44;color:var(--muted);font-size:.75rem}
+#viewer{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--bg)}
+#viewer.hidden{display:none}
+.viewer-bar{display:flex;align-items:center;gap:.5rem;padding:.5rem .6rem;padding-top:calc(.5rem + env(safe-area-inset-top));background:var(--card);border-bottom:1px solid var(--line)}
+.viewer-bar button,.viewer-bar .btn{min-height:40px;padding:.4rem .7rem;font-size:.9rem;flex:0 0 auto}
+.viewer-url{flex:1 1 auto;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.72rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#frame{flex:1 1 auto;width:100%;border:0;background:transparent}
 </style></head><body>
 <header><h1>p2pgate</h1><span class="badge" id="mode">client</span></header>
 <main id="app" class="hidden">
@@ -73,7 +79,7 @@ summary{cursor:pointer;color:var(--muted);font-size:.9rem}
       <div class="big" id="target">—</div>
       <div class="muted" id="detail"></div>
       <div class="actions">
-        <a id="open" class="btn wide" rel="noopener">Open in browser</a>
+        <a id="open" class="btn wide" rel="noopener">Open files</a>
         <button id="copy-ssh" class="ghost">Copy ssh command</button>
         <button id="rescan" class="ghost">Scan another</button>
         <button id="disconnect" class="ghost wide">Disconnect</button>
@@ -83,6 +89,15 @@ summary{cursor:pointer;color:var(--muted);font-size:.9rem}
     </div>
   </section>
 </main>
+<section id="viewer" class="hidden">
+  <div class="viewer-bar">
+    <button id="viewer-back" class="ghost">← Back</button>
+    <span id="viewer-url" class="viewer-url"></span>
+    <button id="viewer-reload" class="ghost" aria-label="reload">↻</button>
+    <a id="viewer-open" class="btn ghost" target="_blank" rel="noopener" aria-label="open in tab">⤢</a>
+  </div>
+  <iframe id="frame" title="shared content"></iframe>
+</section>
 <section id="login" class="login hidden">
   <div class="card">
     <h2>Control token</h2>
@@ -102,6 +117,8 @@ let timer = null
 let stream = null
 let scanning = false
 let lastStatus = null
+let viewerOpen = false
+let autoOpenedPort = null
 
 function el (id) { return document.getElementById(id) }
 function esc (value) {
@@ -156,8 +173,10 @@ function render (status) {
   if (!status) return
   lastStatus = status
   const ready = status.state === 'ready'
-  show('idle', !ready)
-  show('ready', ready)
+  if (!viewerOpen) {
+    show('idle', !ready)
+    show('ready', ready)
+  }
   const mode = el('mode')
   if (mode) mode.textContent = 'client · ' + status.state
 
@@ -170,8 +189,7 @@ function render (status) {
     if (http) {
       const isFiles = status.target === 'files'
       const open = el('open')
-      const href = withBack(status.openUrl || ('http://127.0.0.1:' + status.port + '/'))
-      if (open.getAttribute('href') !== href) open.setAttribute('href', href)
+      open.setAttribute('data-url', status.openUrl || ('http://127.0.0.1:' + status.port + '/'))
       if (open.textContent !== (isFiles ? 'Open files' : 'Open in browser')) {
         open.textContent = isFiles ? 'Open files' : 'Open in browser'
       }
@@ -187,6 +205,7 @@ function render (status) {
   }
 
   setText('ssh-hint', '')
+  setText('ready-status', '')
 
   if (status.error && status.error.message) {
     setText('link-status', status.error.message, 'err')
@@ -204,6 +223,7 @@ async function tick () {
     if (app.classList.contains('hidden')) app.classList.remove('hidden')
     if (lastStatus && lastStatus.state === 'ready' && result.status && result.status.state !== 'ready') {
       stopScan()
+      if (viewerOpen) hideViewer()
     }
     render(result.status)
     maybeAutoOpen(result.status)
@@ -213,22 +233,40 @@ async function tick () {
 }
 
 function showLogin () {
+  hideViewer()
   el('login').classList.remove('hidden')
   el('app').classList.add('hidden')
   if (timer) { clearInterval(timer); timer = null }
 }
 
-// A file/HTTP share should land on the listing without an extra tap. The port is
-// remembered for the tab so pressing Back does not bounce forward again.
-function withBack (url) {
-  return url + '#back=' + encodeURIComponent(location.origin + '/')
+// File/HTTP shares are shown inside the app (iframe) so there is always a Back
+// button: the browser's own back is hidden in Chrome's overflow menu and the X
+// closes the whole tab.
+function openViewer (url) {
+  const frame = el('frame')
+  if (frame.getAttribute('src') !== url) frame.setAttribute('src', url)
+  el('viewer-url').textContent = url.replace(/^https?:[/][/]/, '').split('/')[0]
+  el('viewer-open').setAttribute('href', url + '#back=' + encodeURIComponent(location.origin + '/'))
+  viewerOpen = true
+  el('viewer').classList.remove('hidden')
+  show('idle', false)
+  show('ready', false)
+  try { history.pushState({ p2pgateViewer: true }, '') } catch {}
+}
+
+function hideViewer () {
+  if (!viewerOpen) return
+  viewerOpen = false
+  el('viewer').classList.add('hidden')
+  el('frame').removeAttribute('src')
+  if (lastStatus) render(lastStatus)
 }
 
 function maybeAutoOpen (status) {
   if (!status || status.state !== 'ready' || status.kind !== 'http' || !status.openUrl) return
-  if (sessionStorage.getItem('p2pgate.autonav') === String(status.port)) return
-  sessionStorage.setItem('p2pgate.autonav', String(status.port))
-  location.href = withBack(status.openUrl)
+  if (autoOpenedPort === status.port) return
+  autoOpenedPort = status.port
+  openViewer(status.openUrl)
 }
 
 async function connect (link) {
@@ -247,7 +285,7 @@ async function connect (link) {
   }
   setText('link-status', '', '')
   setText('scan-status', '', '')
-  sessionStorage.removeItem('p2pgate.autonav')
+  autoOpenedPort = null
   render(result.status)
   maybeAutoOpen(result.status)
   tick()
@@ -328,16 +366,42 @@ el('connect').addEventListener('click', async () => {
 })
 
 el('rescan').addEventListener('click', async () => {
+  hideViewer()
   try {
     const result = await apiPost('/api/disconnect', {})
     if (result && result.ok) render(result.status)
   } catch {}
+  autoOpenedPort = null
   await startScan()
 })
 
 el('disconnect').addEventListener('click', async () => {
+  hideViewer()
+  autoOpenedPort = null
   const result = await apiPost('/api/disconnect', {})
   if (result && result.ok) render(result.status)
+})
+
+el('open').addEventListener('click', (event) => {
+  event.preventDefault()
+  const url = el('open').getAttribute('data-url')
+  if (url) openViewer(url)
+})
+
+el('viewer-back').addEventListener('click', () => {
+  hideViewer()
+})
+
+el('viewer-reload').addEventListener('click', () => {
+  const frame = el('frame')
+  const url = frame.getAttribute('src')
+  if (!url) return
+  frame.setAttribute('src', 'about:blank')
+  setTimeout(() => frame.setAttribute('src', url), 50)
+})
+
+window.addEventListener('popstate', () => {
+  if (viewerOpen) hideViewer()
 })
 
 el('copy-ssh').addEventListener('click', async () => {
@@ -505,7 +569,7 @@ async function startClientUiServer(options = {}) {
         'content-length': Buffer.byteLength(entry[1]),
         'cache-control': pathname === '/sw.js' ? 'no-cache' : 'no-store',
         'x-content-type-options': 'nosniff',
-        'content-security-policy': "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'",
+        'content-security-policy': "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src http://127.0.0.1:*",
         'referrer-policy': 'no-referrer'
       })
       res.end(entry[1])

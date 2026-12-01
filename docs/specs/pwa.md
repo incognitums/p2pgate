@@ -56,8 +56,12 @@ browser only talks to local HTTP.
 - The link is decoded in-process (`decodeShareLink`), so secrets never reach the browser;
   status contains only target, local port, mode, uptime and connection count.
 - The file page gets `#back=<client ui url>` on open; `src/file-server.js` reads it into
-  sessionStorage so every subfolder keeps a "← Back to p2pgate" button. Opening a folder
-  in the same tab (not a popup) is what makes the flow gesture-safe.
+  sessionStorage so every subfolder keeps a "← Back to p2pgate" button (used when the
+  page is opened in a real tab).
+- Inside the app the listing is embedded in an iframe with our own bar (Back / reload /
+  open in tab). Nothing navigates the top-level page, so Chrome's overflow-menu back and
+  the X never enter the picture. Opening a viewer pushes one history entry so the system
+  back gesture closes it instead of leaving the app.
 - Local port defaults to 8022; when it is busy the controller retries with an ephemeral port
   and the UI shows the real one.
 - After connecting, `src/target-probe.js` looks at the local listener: an unsolicited `SSH-`
