@@ -936,6 +936,10 @@ p2pgate connect --ui 8789
   use the **paste a link** field instead
 - after connecting the page shows target, local port, uptime and active connections, with
   **Open in browser**, **Copy ssh command**, **Scan another** and **Disconnect**
+- if the target speaks HTTP (for example `p2pgate share --file ...`) the browser jumps
+  straight to the file listing; an SSH target stays on the status page and shows
+  `ssh -p <port> localhost` instead of a useless browser link
+- the probe sends one HTTP/1.0 request to the local port only; nothing extra leaves the tunnel
 - `--ui` combines with `--link`: `p2pgate connect --ui 8789 --link 'p2pgate://...'` connects
   right away and keeps the UI open
 - the token is stored in `client-ui.token` next to the config, so bookmarks/PWA keep working

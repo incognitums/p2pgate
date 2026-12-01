@@ -7,11 +7,16 @@
 const { decodeShareLink } = require('./share')
 const { startClient } = require('./client')
 const { createClientPasswordConfig } = require('./quickstart')
+const { probeTarget } = require('./target-probe')
 
 function controllerError(message, code) {
   const err = new Error(message)
   err.code = code
   return err
+}
+
+function settledKind(kind) {
+  return kind === 'http' || kind === 'ssh'
 }
 
 function defaultStartSession(options, request) {
@@ -29,6 +34,7 @@ function defaultStartSession(options, request) {
 function createClientController(options = {}) {
   const log = typeof options.log === 'function' ? options.log : () => {}
   const startSession = options.startSession || ((request) => defaultStartSession(options, request))
+  const probe = typeof options.probe === 'function' ? options.probe : probeTarget
   const baseLocalPort = Number.isInteger(options.localPort) ? options.localPort : 8022
 
   let session = null
@@ -106,10 +112,27 @@ function createClientController(options = {}) {
       mode: started.mode,
       remotePort: share.port,
       expiresAt: share.expiresAt,
-      startedAt: Date.now()
+      startedAt: Date.now(),
+      kind: null
     }
     state = 'ready'
     log(`client ready on 127.0.0.1:${address.port} (target ${info.target})`)
+
+    // Probe in the background: the first connection through the tunnel can take
+    // a few seconds, and the UI should not wait on that.
+    const owner = session
+    void (async () => {
+      let kind = 'unknown'
+      try {
+        kind = await probe(address.port)
+        if (kind === 'unknown') kind = await probe(address.port)
+      } catch {
+        kind = 'unknown'
+      }
+      if (session !== owner || state !== 'ready') return
+      info.kind = settledKind(kind) ? kind : 'unknown'
+      log(`client target speaks ${info.kind}`)
+    })()
 
     return status()
   }
@@ -134,6 +157,8 @@ function createClientController(options = {}) {
         uptimeMs: Date.now() - info.startedAt,
         activeConnections: session.activeConnections || 0,
         muxActive: Boolean(session.muxActive),
+        kind: info.kind,
+        openUrl: info.kind === 'http' ? `http://127.0.0.1:${info.port}/` : null,
         error: null
       }
     }
@@ -148,6 +173,8 @@ function createClientController(options = {}) {
       uptimeMs: 0,
       activeConnections: 0,
       muxActive: false,
+      kind: null,
+      openUrl: null,
       error
     }
   }

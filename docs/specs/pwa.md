@@ -56,6 +56,11 @@ browser only talks to local HTTP.
   status contains only target, local port, mode, uptime and connection count.
 - Local port defaults to 8022; when it is busy the controller retries with an ephemeral port
   and the UI shows the real one.
+- After connecting, `src/target-probe.js` looks at the local listener: an unsolicited `SSH-`
+  banner means ssh, otherwise one `HTTP/1.0` request decides. It runs in the background
+  (the first request through a fresh tunnel can take seconds) and never blocks the UI.
+  `kind: "http"` makes the page jump to the listing; the port is remembered in
+  `sessionStorage` so pressing Back does not bounce forward again.
 - A browser cannot speak HyperDHT, so this UI is a control surface for the local
   `p2pgate` process — not a standalone client.
 

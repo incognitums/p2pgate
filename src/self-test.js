@@ -32,6 +32,7 @@ const { startShare, encodeShareLink, decodeShareLink, createShareManager } = req
 const { qrSvg: qrSvgFor } = require('./qr')
 const { createClientController } = require('./client-controller')
 const { startClientUiServer } = require('./client-ui-server')
+const { probeTarget } = require('./target-probe')
 const { startFileServer } = require('./file-server')
 const { startClient, resolveMuxEnabled } = require('./client')
 const { AuthGuard } = require('./auth-guard')
@@ -2802,6 +2803,7 @@ async function main() {
       })
       const controller = createClientController({
         localPort: 9100,
+        probe: async () => 'http',
         startSession: async ({ localPort }) => {
           calls.push(localPort)
           if (localPort === 9100) {
@@ -2831,6 +2833,46 @@ async function main() {
       assert.equal(connected.port, 51515)
       assert.equal(connected.target, 'client-share')
       assert.deepEqual(calls, [9100, 0])
+
+      // the probe decides whether the UI jumps straight into a file listing
+      assert.equal(connected.kind, null)
+      await new Promise((resolve) => setImmediate(resolve))
+      const probed = controller.status()
+      assert.equal(probed.kind, 'http')
+      assert.equal(probed.openUrl, 'http://127.0.0.1:51515/')
+
+      const sshController = createClientController({
+        localPort: 9100,
+        probe: async () => 'ssh',
+        startSession: async () => fakeSession(51516)
+      })
+      await sshController.connect(link)
+      await new Promise((resolve) => setImmediate(resolve))
+      const sshStatus = sshController.status()
+      assert.equal(sshStatus.kind, 'ssh')
+      assert.equal(sshStatus.openUrl, null)
+      await sshController.disconnect()
+      checks.push('client controller probes the target and only exposes an http url')
+
+      // the probe itself: http server, ssh banner, and a silent socket
+      const probeHttpServer = net.createServer((socket) => {
+        socket.on('error', noop)
+        socket.on('data', () => {
+          socket.end('HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok')
+        })
+      })
+      await new Promise((resolve) => probeHttpServer.listen(0, '127.0.0.1', resolve))
+      assert.equal(await probeTarget(probeHttpServer.address().port, { timeoutMs: 4000 }), 'http')
+      await new Promise((resolve) => probeHttpServer.close(resolve))
+
+      const probeSshServer = net.createServer((socket) => {
+        socket.on('error', noop)
+        socket.write('SSH-2.0-OpenSSH_9.0\r\n')
+      })
+      await new Promise((resolve) => probeSshServer.listen(0, '127.0.0.1', resolve))
+      assert.equal(await probeTarget(probeSshServer.address().port, { timeoutMs: 3000 }), 'ssh')
+      await new Promise((resolve) => probeSshServer.close(resolve))
+      checks.push('target probe tells http, ssh and silence apart')
 
       await controller.disconnect()
       assert.equal(controller.status().state, 'idle')

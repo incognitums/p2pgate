@@ -9,10 +9,12 @@
 
 ### Added (1.16.0)
 
-- **Client PWA (`p2pgate connect --ui <port>`)** — หน้าเว็บบน `127.0.0.1` สำหรับฝั่ง client
-  - ปุ่ม **Scan QR** ใช้ `BarcodeDetector` ของ Chrome Android สแกนลิงก์ share แล้วเริ่มท่อทันที
-  - ช่อง **paste a link** เป็น fallback (Safari/iOS ไม่มี API กล้องตัวนี้)
-  - หน้า status: target, local port, uptime, จำนวน connection + ปุ่ม Open / Copy ssh / Disconnect
+- **`p2pgate connect --ui <port>`** — client PWA: สแกน QR (BarcodeDetector) หรือวางลิงก์
+  แล้วเริ่มท่อทันที
+  - **ถ้าปลายทางเป็น HTTP/ไฟล์ (เช่น `share --file`) เบราว์เซอร์จะกระโดดเข้าหน้าไฟล์ให้เลย**
+    (ตรวจ TCP port ในเครื่อง: SSH banner / HTTP response; ไม่เดาชน远端โดยตรง)
+  - ถ้าเป็น SSH จะไม่เปิดเบราว์เซอร์ แต่โชว์ `ssh -p <port> localhost` ให้คัดลอก
+  - หน้า status: target, local port, uptime, จำนวน connection + Open / Copy ssh / Disconnect
   - token persist ที่ `client-ui.token`; ใช้ร่วมกับ `--link` ได้
 - **QR ใน UI วาดฝั่งเบราว์เซอร์** — `src/qr.js` เป็น encoder ของตัวเอง (byte mode, ECC L,
   version 1-15) ไม่เพิ่ม dependency และไม่ต้องมี `qrencode` บนเครื่อง

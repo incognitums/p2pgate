@@ -28,6 +28,7 @@ h1{font-size:1.1rem;margin:0}
 .card h2{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 .45rem;font-weight:600}
 .big{font-size:1.5rem;font-variant-numeric:tabular-nums;word-break:break-word}
 .muted{color:var(--muted)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9rem;word-break:break-all;margin-top:.5rem;color:var(--muted)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.3rem 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
 button,.btn{font:inherit;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:.7rem .95rem;-webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:46px}
@@ -77,6 +78,7 @@ summary{cursor:pointer;color:var(--muted);font-size:.9rem}
         <button id="rescan" class="ghost">Scan another</button>
         <button id="disconnect" class="ghost wide">Disconnect</button>
       </div>
+      <div id="ssh-hint" class="mono"></div>
       <div id="ready-status" class="muted"></div>
     </div>
   </section>
@@ -160,16 +162,29 @@ function render (status) {
   if (mode) mode.textContent = 'client · ' + status.state
 
   if (ready) {
+    const http = status.kind === 'http' || status.kind === 'unknown'
+    show('open', http)
     setText('target', 'port ' + status.port)
     setText('detail', (status.target ? 'target ' + status.target + ' · ' : '') +
       'remote ' + status.remotePort + ' · ' + status.mode + ' · up ' + ago(status.uptimeMs))
-    const open = el('open')
-    if (open) open.href = 'http://127.0.0.1:' + status.port + '/'
-    el('open').setAttribute('data-port', String(status.port))
-    setText('ready-status', status.activeConnections + ' active connection' +
-      (status.activeConnections === 1 ? '' : 's') + (status.muxActive ? ' · mux' : ''))
+    if (http) {
+      const isFiles = status.target === 'files'
+      const open = el('open')
+      const href = status.openUrl || ('http://127.0.0.1:' + status.port + '/')
+      if (open.getAttribute('href') !== href) open.setAttribute('href', href)
+      if (open.textContent !== (isFiles ? 'Open files' : 'Open in browser')) {
+        open.textContent = isFiles ? 'Open files' : 'Open in browser'
+      }
+    }
+    setText('ssh-hint', status.kind === 'ssh' ? 'ssh -p ' + status.port + ' localhost' : '')
+    setText('ready-status', status.kind === null
+      ? 'connected — checking what the other side serves…'
+      : status.activeConnections + ' active connection' +
+        (status.activeConnections === 1 ? '' : 's') + (status.muxActive ? ' · mux' : ''))
     return
   }
+
+  setText('ssh-hint', '')
 
   if (status.error && status.error.message) {
     setText('link-status', status.error.message, 'err')
@@ -189,6 +204,7 @@ async function tick () {
       stopScan()
     }
     render(result.status)
+    maybeAutoOpen(result.status)
   } catch (err) {
     if (err.message === 'unauthorized') showLogin()
   }
@@ -198,6 +214,15 @@ function showLogin () {
   el('login').classList.remove('hidden')
   el('app').classList.add('hidden')
   if (timer) { clearInterval(timer); timer = null }
+}
+
+// A file/HTTP share should land on the listing without an extra tap. The port is
+// remembered for the tab so pressing Back does not bounce forward again.
+function maybeAutoOpen (status) {
+  if (!status || status.state !== 'ready' || status.kind !== 'http' || !status.openUrl) return
+  if (sessionStorage.getItem('p2pgate.autonav') === String(status.port)) return
+  sessionStorage.setItem('p2pgate.autonav', String(status.port))
+  location.href = status.openUrl
 }
 
 async function connect (link) {
@@ -216,7 +241,9 @@ async function connect (link) {
   }
   setText('link-status', '', '')
   setText('scan-status', '', '')
+  sessionStorage.removeItem('p2pgate.autonav')
   render(result.status)
+  maybeAutoOpen(result.status)
   tick()
 }
 
@@ -345,6 +372,9 @@ if (fromHash) {
   localStorage.setItem(KEY, fromHash)
   history.replaceState(null, '', '/')
 }
+
+// NOTE: the auto-open marker in sessionStorage is intentionally not cleared on
+// load; that is what stops a forward bounce after pressing Back.
 
 start()
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {})
