@@ -938,8 +938,10 @@ p2pgate connect --ui 8789
 - after connecting the page shows target, local port, uptime and active connections, with
   **Open in browser**, **Copy ssh command**, **Scan another** and **Disconnect**
 - if the target speaks HTTP (for example `p2pgate share --file ...`) the listing opens
-  **inside the app** with its own **← Back** bar — no browser navigation, so the back
-  button Chrome hides in its ⋮ menu is not needed and X is not needed either
+  **inside the app** immediately, with its own **← Back** bar and a "loading…" spinner
+  until the first tunnel connection answers
+- while connecting the page says what it is waiting for ("Connecting to the share…",
+  "waiting for the shared service…") and the Open button is shown but disabled
 - opening a file (text, image, …) stays inside that viewer; **↻** reloads and **⤢** opens
   the same URL in a real tab (the file page then shows its own "← Back to p2pgate")
 - the probe sends one HTTP/1.0 request to the local port only; nothing extra leaves the tunnel

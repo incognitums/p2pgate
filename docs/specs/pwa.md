@@ -62,6 +62,10 @@ browser only talks to local HTTP.
   open in tab). Nothing navigates the top-level page, so Chrome's overflow-menu back and
   the X never enter the picture. Opening a viewer pushes one history entry so the system
   back gesture closes it instead of leaving the app.
+- A `files` target opens the viewer as soon as the tunnel is ready, without waiting for
+  the probe: the first connection through a fresh tunnel takes seconds, and waiting for it
+  is what made the flow feel stuck. A loading overlay covers the iframe until `load`.
+  Non-file shares still wait for `kind: "http"` before jumping.
 - Local port defaults to 8022; when it is busy the controller retries with an ephemeral port
   and the UI shows the real one.
 - After connecting, `src/target-probe.js` looks at the local listener: an unsolicited `SSH-`

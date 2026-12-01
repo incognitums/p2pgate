@@ -18,8 +18,11 @@
   - token persist ที่ `client-ui.token`; ใช้ร่วมกับ `--link` ได้
 - **ไฟล์ที่เปิดจาก client แสดงในแอปเลย (iframe) + ปุ่ม "← Back"** — ไม่ต้องพึ่งปุ่ม back
   ของเบราว์เซอร์ (ซึ่งซ่อนอยู่ในเมนู ⋮) และไม่ต้องกด X ปิดแท็บ
-  - แถบบนมี Back / reload / เปิดในแท็บ; ฝั่งหน้าไฟล์เองก็ยังมีปุ่ม "← Back to p2pgate"
-    เมื่อเปิดเป็นแท็บตรง ๆ
+  - **โฟลเดอร์ (`target=files`) เปิดทันที** ไม่รอผล probe และมี spinner "loading…"
+    ระหว่างรอ connection แรกของท่อ
+  - ระหว่างเชื่อมต่อมีแถบสถานะ "Connecting to the share…" / "waiting for the shared service…"
+    และปุ่ม Open แสดงไว้ (กดไม่ได้) จนพร้อม — ไม่ต้องเดาว่ากำลังรออะไร
+  - แถบบนมี Back / reload / เปิดในแท็บ
 - **Share card แยกชัดเป็น 2 ส่วน** — "Share a port" (SSH/web app) กับ "Share a folder"
   (read-only file list) พร้อมคำอธิบายสั้น ๆ ใต้หัวข้อ; ช่อง folder path รับ `~/...`
   - ถ้าแชร์พอร์ตที่ไม่มีอะไรรออยู่ จะขึ้นเตือนสีเหลือง "nothing is listening on port …"

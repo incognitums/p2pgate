@@ -915,8 +915,10 @@ p2pgate connect --ui 8789
   ให้ใช้ช่อง **paste a link** แทน
 - หลังเชื่อมต่อ หน้า status แสดง target, local port, uptime และจำนวน connection
   พร้อมปุ่ม **Open in browser**, **Copy ssh command**, **Scan another**, **Disconnect**
-- ถ้าปลายทางเป็น HTTP (เช่น `p2pgate share --file ...`) หน้ารายการไฟล์จะเปิด **ในแอป**
-  พร้อมแถบ **← Back** ของเราเอง — ไม่ต้องใช้ปุ่ม back ที่ซ่อนในเมนู ⋮ และไม่ต้องกด X ปิดแท็บ
+- ถ้าปลายทางเป็น HTTP หรือเป็นโฟลเดอร์ (`share --file`) หน้ารายการไฟล์จะเปิด **ในแอป**
+  ทันที พร้อมแถบ **← Back** ของเราเอง และ spinner ระหว่างรอท่อตอบครั้งแรก
+- ระหว่างเชื่อมต่อมีแถบบอกว่ากำลังรออะไร ("Connecting to the share…" / "waiting for the
+  shared service…") และปุ่ม Open แสดงไว้แต่กดไม่ได้จนพร้อม
 - เปิดไฟล์ (ข้อความ/รูป) ต่อได้ในหน้าเดิม; ปุ่ม ↻ โหลดซ้ำ, ⤢ เปิดในแท็บจริง
   (แท็บนั้นหน้าไฟล์จะมีปุ่ม "← Back to p2pgate" ของตัวเอง)
 - ใช้ร่วมกับ `--link` ได้: `p2pgate connect --ui 8789 --link 'p2pgate://...'`
