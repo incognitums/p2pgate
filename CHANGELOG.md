@@ -7,6 +7,24 @@
 
 - รอผลทดสอบ long-running และการสลับเครือข่าย
 
+## [1.15.0] - 2026-12-01
+
+### Added
+
+- **Local UI / PWA (`--ui <port>`)** — หน้า status บน `127.0.0.1`
+  - uptime, connections, mux, traffic, active streams, targets
+  - token อยู่ใน URL fragment และเก็บใน localStorage; persistent ผ่าน `ui.token`
+  - manifest + service worker + PNG icons → ติดตั้ง PWA บน Android/Chrome
+- **Actions**: revoke client ที่กำลังเชื่อมต่อ, show/hide Session PIN
+- **Share integration**: สร้าง/ดู/revoke share จาก UI (in-process manager, max 3, TTL)
+- **`--ui-target`**: เพิ่ม target `__ui` ให้ client เปิด UI ผ่าน tunnel
+
+### Fixed
+
+- service worker เปลี่ยนเป็น network-first + cache v3 (กัน UI เก่าค้าง)
+- ฟอร์ม port/TTL ไม่ถูก auto-refresh ลบขณะพิมพ์ (คีย์บอร์ดไม่หลุด)
+- UI token คงอยู่ข้ามการ restart (`ui.token`)
+
 ## [1.14.0] - 2026-12-01
 
 ### Added

@@ -1,7 +1,7 @@
 # p2pgate — Handoff
 
 อัปเดตล่าสุด: 2026-11-21
-สถานะ: **v1.14.0 released** (share + file manager)
+สถานะ: **v1.15.0 เตรียมไว้ — รอ publish (PWA UI + share integration)**
 เจ้าของโปรเจกต์: incognitums
 
 เอกสารนี้เขียนไว้ให้เปิด session ใหม่แล้วทำงานต่อได้ทันทีโดยไม่ต้องไล่ประวัติแชท
@@ -53,13 +53,13 @@ inbound port ทำงานบน HyperDHT (Noise) พร้อม SCRAM mutual
 
 | รายการ | ค่า |
 |---|---|
-| Version | `1.14.0` |
+| Version | `1.15.0` (เตรียมไว้ — รอ publish) |
 | npm `latest` | `1.14.0` (published 2026-12-01) |
 | Git branch | `main` |
-| Commit | `ea04e2c fix(share): skip the command name when reading the port positional` |
-| Tag | `v1.14.0` |
-| GitHub Release | `v1.14.0` = Latest |
-| Working tree | clean หลัง release |
+| Commit | `73fbb3d fix(ui): keep focus and form values during auto-refresh` + release prep 1.15.0 |
+| Tag | `v1.14.0` (1.15.0 จะสร้างหลัง publish) |
+| GitHub Release | `v1.14.0` = Latest (1.15.0 รอ) |
+| Working tree | มีการเตรียม release 1.15.0 |
 | SonarCloud | 0 open issues (Security A, Reliability A, Maintainability A) |
 | Tests | `npm test` → PASSED (รวม compression + fastpath peek checks) |
 | src | 25 ไฟล์ (`src/mux.js`, `src/compress.js`), `src/self-test.js` ~2,620 บรรทัด |
