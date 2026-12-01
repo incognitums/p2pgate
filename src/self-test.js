@@ -30,6 +30,8 @@ const {
 const { startServer, AlertRateLimiter } = require('./server')
 const { startShare, encodeShareLink, decodeShareLink, createShareManager } = require('./share')
 const { qrSvg: qrSvgFor } = require('./qr')
+const { createClientController } = require('./client-controller')
+const { startClientUiServer } = require('./client-ui-server')
 const { startFileServer } = require('./file-server')
 const { startClient, resolveMuxEnabled } = require('./client')
 const { AuthGuard } = require('./auth-guard')
@@ -2784,6 +2786,112 @@ async function main() {
 
       await uiServer.close()
       checks.push('PWA status UI is token-gated and exposes __ui')
+    }
+
+    // client UI: controller state machine + token-gated HTTP surface
+    {
+      const calls = []
+      let closed = 0
+      const fakeSession = (port) => ({
+        address: () => ({ port }),
+        mode: 'tcp',
+        target: 'client-share',
+        activeConnections: 0,
+        muxActive: false,
+        close: async () => { closed += 1 }
+      })
+      const controller = createClientController({
+        localPort: 9100,
+        startSession: async ({ localPort }) => {
+          calls.push(localPort)
+          if (localPort === 9100) {
+            const err = new Error('address in use')
+            err.code = 'EADDRINUSE'
+            throw err
+          }
+          return fakeSession(51515)
+        }
+      })
+
+      const link = encodeShareLink({
+        secret: 'b'.repeat(64),
+        password: 'ABCDEFGHJKLMNPQRSTUVWX',
+        target: 'client-share',
+        port: 8022,
+        expiresAt: Date.now() + 60_000
+      })
+
+      assert.equal(controller.status().state, 'idle')
+      await assert.rejects(() => controller.connect('definitely not a link'))
+      assert.equal(controller.status().state, 'error')
+      assert.ok(controller.status().error)
+
+      const connected = await controller.connect('p2pgate share 8022\n' + link)
+      assert.equal(connected.state, 'ready')
+      assert.equal(connected.port, 51515)
+      assert.equal(connected.target, 'client-share')
+      assert.deepEqual(calls, [9100, 0])
+
+      await controller.disconnect()
+      assert.equal(controller.status().state, 'idle')
+      assert.ok(closed >= 1)
+      checks.push('client controller connects, falls back on a busy port, disconnects')
+
+      const clientUi = await startClientUiServer({ port: 0, controller })
+      const page = await fetch(clientUi.url)
+      assert.equal(page.status, 200)
+      assert.ok((await page.text()).includes('Scan QR'))
+
+      const clientApp = await (await fetch(`${clientUi.url}app.js`)).text()
+      assert.doesNotThrow(() => new Function(clientApp))
+
+      const sw = await fetch(`${clientUi.url}sw.js`)
+      assert.equal(sw.status, 200)
+
+      assert.equal((await fetch(`${clientUi.url}api/status`)).status, 401)
+
+      const noHeader = await fetch(`${clientUi.url}api/connect`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${clientUi.token}` },
+        body: JSON.stringify({ link })
+      })
+      assert.equal(noHeader.status, 403)
+
+      const connectOk = await fetch(`${clientUi.url}api/connect`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${clientUi.token}`,
+          'content-type': 'application/json',
+          'x-p2pgate-ui': '1'
+        },
+        body: JSON.stringify({ link })
+      })
+      assert.equal(connectOk.status, 200)
+      assert.equal((await connectOk.json()).status.state, 'ready')
+
+      const connectBad = await fetch(`${clientUi.url}api/connect`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${clientUi.token}`,
+          'content-type': 'application/json',
+          'x-p2pgate-ui': '1'
+        },
+        body: JSON.stringify({ link: 'nope' })
+      })
+      assert.equal(connectBad.status, 400)
+
+      const stopOk = await fetch(`${clientUi.url}api/disconnect`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${clientUi.token}`,
+          'x-p2pgate-ui': '1'
+        }
+      })
+      assert.equal(stopOk.status, 200)
+      assert.equal((await stopOk.json()).status.state, 'idle')
+
+      await clientUi.close()
+      checks.push('client PWA serves the scan page and gates connect/disconnect')
     }
 
     // fast-path cannot negotiate mux: must fall back, not break

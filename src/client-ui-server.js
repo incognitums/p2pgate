@@ -1,0 +1,500 @@
+'use strict'
+
+// Client-side PWA: scan a share QR (or paste a link) and start the tunnel that
+// the local p2pgate client process owns. The browser never speaks HyperDHT; it
+// only talks to this server on 127.0.0.1.
+
+const http = require('node:http')
+const { ICON, ICON_192, ICON_512, makeManifest, makeServiceWorker } = require('./pwa-assets')
+const { loadOrCreateToken, readJsonBody, safeEqual, tokenFrom } = require('./ui-http')
+
+const CLIENT_HTML = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>p2pgate client</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1220">
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--card:#121b2e;--line:#22304d;--fg:#e8eefc;--muted:#93a4c4;--ok:#22c55e;--warn:#f59e0b;--err:#f87171}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);padding:1rem;padding-bottom:calc(1rem + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:.6rem;margin-bottom:1rem}
+h1{font-size:1.1rem;margin:0}
+.badge{margin-left:auto;font-size:.8rem;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.9rem}
+.card+.card{margin-top:.75rem}
+.card h2{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 .45rem;font-weight:600}
+.big{font-size:1.5rem;font-variant-numeric:tabular-nums;word-break:break-word}
+.muted{color:var(--muted)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.3rem 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+button,.btn{font:inherit;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:.7rem .95rem;-webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:46px}
+button:active,.btn:active{filter:brightness(.88)}
+button:disabled{opacity:.6}
+button.ghost,.btn.ghost{background:#334155}
+button.wide,.btn.wide{width:100%}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.7rem}
+.actions .wide{grid-column:1 / -1}
+textarea{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:.6rem;width:100%;min-height:5.5rem;resize:vertical}
+video{width:100%;border-radius:12px;background:#000;margin-top:.6rem;aspect-ratio:3/4;object-fit:cover}
+.hidden{display:none}
+.steps{color:var(--muted);font-size:.9rem;margin:.2rem 0 0}
+.login{max-width:420px;margin:12vh auto}
+.login p{color:var(--muted);font-size:.9rem}
+.login input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:.6rem;width:100%}
+#scan-status,#link-status,#ready-status{min-height:1.2rem;font-size:.88rem;margin-top:.5rem}
+.err{color:var(--err)}
+.ok{color:var(--ok)}
+details{margin-top:.75rem}
+summary{cursor:pointer;color:var(--muted);font-size:.9rem}
+.pill{display:inline-block;padding:.1rem .5rem;border-radius:999px;background:#1b2a44;color:var(--muted);font-size:.75rem}
+</style></head><body>
+<header><h1>p2pgate</h1><span class="badge" id="mode">client</span></header>
+<main id="app" class="hidden">
+  <section class="card" id="idle">
+    <h2>Connect to a share</h2>
+    <p class="steps">Point the camera at the QR shown on the other device. If the tunnel is an SSH service, connect with the command shown after connecting.</p>
+    <button id="scan" class="wide">Scan QR</button>
+    <video id="cam" playsinline muted autoplay class="hidden"></video>
+    <div id="scan-status" class="muted"></div>
+    <details>
+      <summary>or paste a link</summary>
+      <textarea id="link" spellcheck="false" autocapitalize="off" placeholder="p2pgate share 8022&#10;p2pgate://..."></textarea>
+      <button id="connect" class="wide" style="margin-top:.5rem">Connect</button>
+      <div id="link-status" class="muted"></div>
+    </details>
+  </section>
+  <section class="hidden" id="ready">
+    <div class="card">
+      <h2>Connected</h2>
+      <div class="big" id="target">—</div>
+      <div class="muted" id="detail"></div>
+      <div class="actions">
+        <a id="open" class="btn wide" target="_blank" rel="noopener">Open in browser</a>
+        <button id="copy-ssh" class="ghost">Copy ssh command</button>
+        <button id="rescan" class="ghost">Scan another</button>
+        <button id="disconnect" class="ghost wide">Disconnect</button>
+      </div>
+      <div id="ready-status" class="muted"></div>
+    </div>
+  </section>
+</main>
+<section id="login" class="login hidden">
+  <div class="card">
+    <h2>Control token</h2>
+    <p>Paste the token printed next to the UI URL on the device running <code>p2pgate connect --ui</code>.</p>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="token">
+    <p><button id="save">Connect</button></p>
+    <p id="error" class="err hidden"></p>
+  </div>
+</section>
+<script src="/app.js"></script>
+</body></html>`
+
+const CLIENT_JS = `'use strict'
+const KEY = 'p2pgate.client.token'
+let token = null
+let timer = null
+let stream = null
+let scanning = false
+let lastStatus = null
+
+function el (id) { return document.getElementById(id) }
+function esc (value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+}
+function ago (ms) {
+  const s = Math.max(0, Math.floor(Number(ms) / 1000))
+  if (s < 60) return s + 's'
+  const m = Math.floor(s / 60)
+  if (m < 60) return m + 'm'
+  const h = Math.floor(m / 60)
+  return h + 'h ' + (m % 60) + 'm'
+}
+function readHashToken () {
+  const match = location.hash.match(/[#&]t=([0-9a-f]{8,128})/)
+  return match ? match[1] : null
+}
+function show (id, visible) {
+  const node = el(id)
+  if (!node) return
+  const isHidden = node.classList.contains('hidden')
+  if (visible !== isHidden) return
+  node.classList.toggle('hidden', !visible)
+}
+function setText (id, value, className) {
+  const node = el(id)
+  if (!node) return
+  const text = String(value == null ? '' : value)
+  if (node.textContent !== text) node.textContent = text
+  node.className = className || ''
+}
+
+async function api (path, options) {
+  const res = await fetch(path, {
+    method: (options && options.method) || 'GET',
+    headers: Object.assign({ authorization: 'Bearer ' + token }, (options && options.headers) || {}),
+    body: options && options.body,
+    cache: 'no-store'
+  })
+  if (res.status === 401) throw new Error('unauthorized')
+  return res.json().catch(() => ({ ok: false, error: { message: 'bad response' } }))
+}
+function apiPost (path, payload) {
+  return api(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-p2pgate-ui': '1' },
+    body: JSON.stringify(payload || {})
+  })
+}
+
+function render (status) {
+  if (!status) return
+  lastStatus = status
+  const ready = status.state === 'ready'
+  show('idle', !ready)
+  show('ready', ready)
+  const mode = el('mode')
+  if (mode) mode.textContent = 'client · ' + status.state
+
+  if (ready) {
+    setText('target', 'port ' + status.port)
+    setText('detail', (status.target ? 'target ' + status.target + ' · ' : '') +
+      'remote ' + status.remotePort + ' · ' + status.mode + ' · up ' + ago(status.uptimeMs))
+    const open = el('open')
+    if (open) open.href = 'http://127.0.0.1:' + status.port + '/'
+    el('open').setAttribute('data-port', String(status.port))
+    setText('ready-status', status.activeConnections + ' active connection' +
+      (status.activeConnections === 1 ? '' : 's') + (status.muxActive ? ' · mux' : ''))
+    return
+  }
+
+  if (status.error && status.error.message) {
+    setText('link-status', status.error.message, 'err')
+  } else {
+    setText('link-status', '', '')
+  }
+}
+
+async function tick () {
+  try {
+    const result = await api('/api/status')
+    const login = el('login')
+    const app = el('app')
+    if (!login.classList.contains('hidden')) login.classList.add('hidden')
+    if (app.classList.contains('hidden')) app.classList.remove('hidden')
+    if (lastStatus && lastStatus.state === 'ready' && result.status && result.status.state !== 'ready') {
+      stopScan()
+    }
+    render(result.status)
+  } catch (err) {
+    if (err.message === 'unauthorized') showLogin()
+  }
+}
+
+function showLogin () {
+  el('login').classList.remove('hidden')
+  el('app').classList.add('hidden')
+  if (timer) { clearInterval(timer); timer = null }
+}
+
+async function connect (link) {
+  setText('link-status', 'connecting…', 'muted')
+  setText('scan-status', '', '')
+  let result
+  try {
+    result = await apiPost('/api/connect', { link })
+  } catch (err) {
+    setText('link-status', err.message, 'err')
+    return
+  }
+  if (!result.ok) {
+    setText('link-status', (result.error && result.error.message) || 'connect failed', 'err')
+    return
+  }
+  setText('link-status', '', '')
+  setText('scan-status', '', '')
+  render(result.status)
+  tick()
+}
+
+function stopScan () {
+  scanning = false
+  if (stream) {
+    for (const track of stream.getTracks()) track.stop()
+    stream = null
+  }
+  const video = el('cam')
+  if (video) { video.srcObject = null; video.classList.add('hidden') }
+  const button = el('scan')
+  if (button) button.textContent = 'Scan QR'
+}
+
+async function startScan () {
+  if (scanning) { stopScan(); return }
+
+  if (!('BarcodeDetector' in window)) {
+    setText('scan-status', 'This browser has no QR scanner API. Open "or paste a link" and paste it instead.', 'err')
+    return
+  }
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false
+    })
+  } catch (err) {
+    setText('scan-status', 'Camera unavailable: ' + (err && err.message ? err.message : 'permission denied'), 'err')
+    return
+  }
+
+  const video = el('cam')
+  video.srcObject = stream
+  video.classList.remove('hidden')
+  try { await video.play() } catch {}
+
+  const button = el('scan')
+  if (button) button.textContent = 'Stop camera'
+  setText('scan-status', 'looking for a QR code…', 'muted')
+  scanning = true
+
+  let detector
+  try {
+    detector = new BarcodeDetector({ formats: ['qr_code'] })
+  } catch {
+    detector = new BarcodeDetector()
+  }
+
+  const loop = async () => {
+    if (!scanning) return
+    try {
+      const codes = await detector.detect(video)
+      const hit = codes && codes.length > 0 ? codes[0] : null
+      if (hit && hit.rawValue) {
+        stopScan()
+        setText('scan-status', 'QR found', 'ok')
+        await connect(hit.rawValue)
+        return
+      }
+    } catch {
+      // Ignore transient detector errors and keep looking.
+    }
+    setTimeout(loop, 350)
+  }
+  loop()
+}
+
+el('scan').addEventListener('click', startScan)
+
+el('connect').addEventListener('click', async () => {
+  const value = el('link').value.trim()
+  if (!value) { setText('link-status', 'paste a p2pgate link first', 'err'); return }
+  await connect(value)
+})
+
+el('rescan').addEventListener('click', async () => {
+  try {
+    const result = await apiPost('/api/disconnect', {})
+    if (result && result.ok) render(result.status)
+  } catch {}
+  await startScan()
+})
+
+el('disconnect').addEventListener('click', async () => {
+  const result = await apiPost('/api/disconnect', {})
+  if (result && result.ok) render(result.status)
+})
+
+el('copy-ssh').addEventListener('click', async () => {
+  if (!lastStatus || !lastStatus.port) return
+  const command = 'ssh -p ' + lastStatus.port + ' localhost'
+  try {
+    await navigator.clipboard.writeText(command)
+    setText('ready-status', 'copied: ' + command, 'ok')
+  } catch {
+    setText('ready-status', command, 'muted')
+  }
+})
+
+el('save').addEventListener('click', () => {
+  const value = el('token').value.trim()
+  if (!/^[0-9a-f]{8,128}$/.test(value)) {
+    el('error').textContent = 'token looks invalid'
+    el('error').classList.remove('hidden')
+    return
+  }
+  token = value
+  localStorage.setItem(KEY, value)
+  el('error').classList.add('hidden')
+  history.replaceState(null, '', '/')
+  start()
+})
+
+function start () {
+  token = localStorage.getItem(KEY)
+  if (!token) { showLogin(); return }
+  tick().then(() => {
+    if (!timer) timer = setInterval(tick, 3000)
+  })
+}
+
+const fromHash = readHashToken()
+if (fromHash) {
+  localStorage.setItem(KEY, fromHash)
+  history.replaceState(null, '', '/')
+}
+
+start()
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {})
+`
+
+const CLIENT_MANIFEST = makeManifest({
+  name: 'p2pgate client',
+  description: 'p2pgate client — scan a share QR to open a tunnel'
+})
+
+const CLIENT_SW = makeServiceWorker({
+  cache: 'p2pgate-client-v1',
+  shell: ['/', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
+})
+
+function jsonResponse(res, status, body) {
+  const payload = JSON.stringify(body)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(payload),
+    'cache-control': 'no-store'
+  })
+  res.end(payload)
+}
+
+async function startClientUiServer(options = {}) {
+  const port = Number.isInteger(options.port) ? options.port : 0
+  const controller = options.controller
+  const log = typeof options.log === 'function' ? options.log : () => {}
+
+  if (!controller || typeof controller.connect !== 'function') {
+    throw new Error('a client controller is required')
+  }
+
+  const token = loadOrCreateToken(options.tokenPath)
+  let busy = false
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1')
+      const pathname = url.pathname
+      const authed = safeEqual(tokenFrom(req) || '', token)
+
+      if (pathname === '/api/status') {
+        if (!authed) return jsonResponse(res, 401, { ok: false, error: { code: 'UNAUTHORIZED' } })
+        return jsonResponse(res, 200, { ok: true, status: controller.status() })
+      }
+
+      if (pathname === '/api/connect' || pathname === '/api/disconnect') {
+        if (req.method !== 'POST') {
+          res.writeHead(405, { allow: 'POST' })
+          return res.end()
+        }
+        if (req.headers['x-p2pgate-ui'] !== '1') {
+          return jsonResponse(res, 403, { ok: false, error: { code: 'FORBIDDEN' } })
+        }
+        if (!authed) return jsonResponse(res, 401, { ok: false, error: { code: 'UNAUTHORIZED' } })
+        if (busy) {
+          return jsonResponse(res, 409, {
+            ok: false,
+            error: { code: 'CLIENT_BUSY', message: 'another connection is starting' }
+          })
+        }
+
+        if (pathname === '/api/disconnect') {
+          const status = await controller.disconnect()
+          return jsonResponse(res, 200, { ok: true, status })
+        }
+
+        let body
+        try {
+          body = await readJsonBody(req, 8192)
+        } catch {
+          return jsonResponse(res, 400, { ok: false, error: { code: 'BAD_REQUEST' } })
+        }
+
+        const link = body && typeof body.link === 'string' ? body.link : ''
+        if (link.trim() === '') {
+          return jsonResponse(res, 400, {
+            ok: false,
+            error: { code: 'LINK_REQUIRED', message: 'paste a p2pgate share link' }
+          })
+        }
+
+        busy = true
+        try {
+          const status = await controller.connect(link)
+          log(`client ui connected: ${status.target || 'unknown'} on port ${status.port}`)
+          return jsonResponse(res, 200, { ok: true, status })
+        } catch (err) {
+          return jsonResponse(res, 400, {
+            ok: false,
+            error: {
+              code: (err && err.code) || 'CONNECT_FAILED',
+              message: (err && err.message) || 'connect failed'
+            }
+          })
+        } finally {
+          busy = false
+        }
+      }
+
+      const staticFiles = {
+        '/': ['text/html; charset=utf-8', CLIENT_HTML],
+        '/app.js': ['text/javascript; charset=utf-8', CLIENT_JS],
+        '/manifest.webmanifest': ['application/manifest+json; charset=utf-8', CLIENT_MANIFEST],
+        '/sw.js': ['text/javascript; charset=utf-8', CLIENT_SW],
+        '/icon.svg': ['image/svg+xml', ICON],
+        '/icon-192.png': ['image/png', ICON_192],
+        '/icon-512.png': ['image/png', ICON_512]
+      }
+
+      const entry = staticFiles[pathname]
+      if (!entry) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+        res.end('not found')
+        return
+      }
+
+      res.writeHead(200, {
+        'content-type': entry[0],
+        'content-length': Buffer.byteLength(entry[1]),
+        'cache-control': pathname === '/sw.js' ? 'no-cache' : 'no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'",
+        'referrer-policy': 'no-referrer'
+      })
+      res.end(entry[1])
+    } catch (err) {
+      log(`client ui error: ${err.message}`)
+      if (!res.headersSent) {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"ok":false,"error":{"code":"INTERNAL"}}')
+      }
+    }
+  })
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(port, '127.0.0.1', resolve)
+  })
+
+  const address = server.address()
+
+  return {
+    port: address.port,
+    url: `http://127.0.0.1:${address.port}/`,
+    token,
+    close: () => new Promise((resolve) => server.close(() => resolve()))
+  }
+}
+
+module.exports = { startClientUiServer }

@@ -919,7 +919,28 @@ p2pgate connect --target __ui --port 8788
 - actions: revoke an active client, show the Session PIN (when enabled)
 - share a port from the UI (create, list, revoke) when the server runs with `--ui`
 - `--ui-target` adds a `__ui` target so a client can reach the UI through the tunnel
+- the share list has **Send** (Web Share), **Copy** and **QR** (drawn in the browser, no `qrencode` needed)
 - iOS: Add to Home Screen works, but the phone must be able to reach `127.0.0.1` on the machine running the server
+
+## 9.15) Client PWA — scan a QR and connect (`connect --ui`)
+
+```sh
+# on the device that will be the client (phone, laptop, ...)
+p2pgate connect --ui 8789
+# 📱 UI: http://127.0.0.1:8789/#t=<token>
+```
+
+- open that page on the same device and tap **Scan QR**, then point the camera at the QR
+  shown by `p2pgate share` (or by the server UI) — the tunnel starts immediately
+- the camera uses Chrome Android's `BarcodeDetector`; browsers without it (Safari/iOS) can
+  use the **paste a link** field instead
+- after connecting the page shows target, local port, uptime and active connections, with
+  **Open in browser**, **Copy ssh command**, **Scan another** and **Disconnect**
+- `--ui` combines with `--link`: `p2pgate connect --ui 8789 --link 'p2pgate://...'` connects
+  right away and keeps the UI open
+- the token is stored in `client-ui.token` next to the config, so bookmarks/PWA keep working
+- a browser cannot open the tunnel by itself (HyperDHT needs real UDP sockets): this command
+  runs the local `p2pgate` process that the page controls over `127.0.0.1`
 
 ---
 
@@ -1213,6 +1234,8 @@ Messages never contain the PIN or password.
 | `p2pgate connect --socks5 <port>` | Start a local SOCKS5 gateway (server allowlist) |
 | `p2pgate connect --socks5 <port>` | Start a local SOCKS5 gateway (mux on by default) |
 | `p2pgate connect --socks5 <port> --no-mux` | SOCKS5 without multiplexing |
+| `p2pgate connect --link 'p2pgate://...'` | Connect to a temporary share |
+| `p2pgate connect --ui <port>` | Client PWA: scan a share QR or paste a link, then connect |
 | `p2pgate master show [--reveal]` | Print the masterSecret fingerprint |
 | `p2pgate master reset --yes` | Rotate masterSecret with a timestamped backup |
 | `p2pgate config validate` | Validate a config file (exit 1 when invalid) |

@@ -79,16 +79,21 @@ inbound port ทำงานบน HyperDHT (Noise) พร้อม SCRAM mutual
 ## 2.2 Local UI / PWA
 
 - `p2pgate server --ui <port>` → หน้า status/controls บน `127.0.0.1`
+- `p2pgate connect --ui <port>` → **client PWA**: กด Scan QR (`BarcodeDetector` ของ Chrome
+  Android) หรือวางลิงก์ แล้วเริ่มท่อทันที; แสดง target/local port/uptime + Open/Copy ssh/Disconnect
 - token อยู่ใน URL fragment (`#t=...`), เก็บใน localStorage และ persist ที่ `ui.token`
-  ในโฟลเดอร์ config (ไม่เปลี่ยนเมื่อ restart)
+  (server) / `client-ui.token` (client) ในโฟลเดอร์ config
 - manifest + service worker (network-first) → ติดตั้ง PWA บน Android/Chrome ได้; เดสก์ท็อปใช้ได้
-- Actions: revoke client, show/hide Session PIN, สร้าง/ดู/revoke share (สูงสุด 3, มี TTL)
+- Actions (server): revoke client, show/hide Session PIN, สร้าง/ดู/revoke share (สูงสุด 3, มี TTL)
 - Share row มี **Send** (Web Share), **Copy**, **QR** — QR วาดในเบราว์เซอร์ด้วย
   `src/qr.js` (encoder ของเราเอง, ไม่เพิ่ม dependency, ไม่ต้องมี `qrencode`)
-- ทดสอบจริงแล้ว (1.16.0-dev.4): Android + Windows ผ่าน `__ui`, QR version 9 อ่านได้,
-  ปุ่ม QR ซ่อน/แสดงได้ และไม่หายเมื่อ tick ทุก 5 วินาที
+- โค้ดที่ใช้ร่วม: `src/pwa-assets.js` (ไอคอน/manifest/SW), `src/ui-http.js` (token/body/safeEqual),
+  `src/client-controller.js` (วงจรท่อฝั่ง client), `src/client-ui-server.js` (หน้า scan)
+- ทดสอบจริงแล้ว: Android + Windows ผ่าน `__ui`, QR version 9 อ่านได้, ปุ่ม QR ซ่อน/แสดงได้,
+  UI นิ่ง (0 mutation ใน 13 วิ), client PWA เชื่อมด้วยลิงก์จริงแล้ว `http://127.0.0.1:8022/hi.txt`
+  ตอบ "hello from the phone"
 - สเปก/slices: `docs/specs/pwa.md`
-- iOS: ต้องเข้าถึง `127.0.0.1` ของเครื่องที่รัน server (ยังไม่มี client บน iOS)
+- iOS: ต้องเข้าถึง `127.0.0.1` ของเครื่องที่รัน server (และ Safari ไม่มี `BarcodeDetector` → ใช้ paste)
 
 ตรวจสถานะเร็ว ๆ:
 

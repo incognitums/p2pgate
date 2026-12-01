@@ -41,6 +41,24 @@ PWA, with **no hosting, no domain and no TLS setup**.
    (ECC L, versions 1-15, about 500 bytes); nothing is installed on the server and no
    request leaves the page. `qrencode` stays optional and is only used by the CLI.
 
+## Client PWA (`p2pgate connect --ui <port>`)
+
+The other half of the same idea: the device that *receives* a share gets a page that can
+scan it. `src/client-ui-server.js` serves the page on `127.0.0.1`, and
+`src/client-controller.js` owns the tunnel lifecycle (connect / disconnect / status) so the
+browser only talks to local HTTP.
+
+- **Scan QR** uses `BarcodeDetector` (Chrome Android). No camera API → the page says so and
+  offers the paste field. Nothing is bundled or fetched to decode.
+- `POST /api/connect {link}` and `POST /api/disconnect` require the bearer token plus the
+  `x-p2pgate-ui: 1` header, like the server UI.
+- The link is decoded in-process (`decodeShareLink`), so secrets never reach the browser;
+  status contains only target, local port, mode, uptime and connection count.
+- Local port defaults to 8022; when it is busy the controller retries with an ephemeral port
+  and the UI shows the real one.
+- A browser cannot speak HyperDHT, so this UI is a control surface for the local
+  `p2pgate` process — not a standalone client.
+
 ## Non-goals
 
 - Public hosting or a hosted dashboard.

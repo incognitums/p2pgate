@@ -897,7 +897,27 @@ p2pgate connect --target __ui --port 8788
 - action: revoke client ที่กำลังเชื่อมต่อ, แสดง Session PIN (ถ้าเปิดใช้)
 - แชร์พอร์ตจาก UI (สร้าง/ดู/revoke) เมื่อ server รันด้วย `--ui`
 - `--ui-target` เพิ่ม target `__ui` ให้ client เปิด UI ผ่านท่อได้
+- ในหน้า share มีปุ่ม **Send** (Web Share), **Copy** และ **QR** (วาดในเบราว์เซอร์ ไม่ต้องติดตั้ง `qrencode`)
 - iOS: Add to Home Screen ได้ แต่ต้องเข้าถึง `127.0.0.1` ของเครื่องที่รัน server ได้
+
+## 9.15) Client PWA — สแกน QR แล้วเชื่อมต่อทันที (`connect --ui`)
+
+```sh
+# บนเครื่องที่จะเป็นฝั่ง client (มือถือ/โน้ตบุ๊ก)
+p2pgate connect --ui 8789
+# 📱 UI: http://127.0.0.1:8789/#t=<token>
+```
+
+- เปิดหน้านี้บนเครื่องเดียวกัน กด **Scan QR** แล้วส่องไปที่ QR จาก `p2pgate share`
+  (หรือจากหน้า UI ของ server) — ท่อจะเริ่มทำงานทันที ไม่ต้องพิมพ์ secret/password
+- กล้องใช้ `BarcodeDetector` ของ Chrome Android; เบราว์เซอร์ที่ไม่มี API นี้ (Safari/iOS)
+  ให้ใช้ช่อง **paste a link** แทน
+- หลังเชื่อมต่อ หน้า status แสดง target, local port, uptime และจำนวน connection
+  พร้อมปุ่ม **Open in browser**, **Copy ssh command**, **Scan another**, **Disconnect**
+- ใช้ร่วมกับ `--link` ได้: `p2pgate connect --ui 8789 --link 'p2pgate://...'`
+- token เก็บที่ `client-ui.token` ข้างไฟล์ config → bookmark/PWA ไม่ต้องกรอกซ้ำ
+- เบราว์เซอร์เปิดท่อเองไม่ได้ (HyperDHT ต้องใช้ UDP socket จริง) — คำสั่งนี้คือ process
+  `p2pgate` ที่หน้าเว็บสั่งงานผ่าน `127.0.0.1`
 
 ---
 
@@ -1186,6 +1206,8 @@ tail -f ~/.p2pgate/server.log
 | `p2pgate connect --socks5 <port>` | เปิด SOCKS5 gateway ในเครื่อง (allowlist อยู่ที่ Server) |
 | `p2pgate connect --socks5 <port>` | เปิด SOCKS5 gateway (mux เปิดเป็นค่าเริ่มต้น) |
 | `p2pgate connect --socks5 <port> --no-mux` | SOCKS5 แบบไม่ใช้ mux |
+| `p2pgate connect --link 'p2pgate://...'` | เชื่อมต่อ share ชั่วคราว |
+| `p2pgate connect --ui <port>` | Client PWA: สแกน QR หรือวางลิงก์ แล้วเชื่อมต่อทันที |
 | `p2pgate master show [--reveal]` | แสดง fingerprint ของ masterSecret |
 | `p2pgate master reset --yes` | หมุน masterSecret พร้อมสำรอง config |
 | `p2pgate config validate` | ตรวจ config (exit 1 ถ้าผิด) |

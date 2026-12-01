@@ -16,6 +16,8 @@ const {
 const { startServer } = require('./server')
 const { startClient } = require('./client')
 const { decodeShareLink, startShare, renderQr, createShareManager, DEFAULT_TTL_MS } = require('./share')
+const { createClientController } = require('./client-controller')
+const { startClientUiServer } = require('./client-ui-server')
 const { runSetupWizard } = require('./setup-wizard')
 const { AuthGuard } = require('./auth-guard')
 const { DeviceRegistry, validateDeviceAddOptions } = require('./device-registry')
@@ -70,7 +72,7 @@ const HELP_TEXT = `p2pgate v${version} — อุโมงค์ TCP/UDP แบ�
 
   p2pgate connect [-s <masterSecret>] [-p <password>] [--port <localPort>]
       [--target <name>] [--socks5 <port>] [--mux | --no-mux] [--compress]
-      [--link 'p2pgate://...']
+      [--link 'p2pgate://...'] [--ui <port>]
       เชื่อมต่อจาก Client และสร้าง client key อัตโนมัติ
       --target: เลือก service ที่ประกาศไว้ใน targets ของ Server
       --socks5: เปิด SOCKS5 gateway ในเครื่อง (allowlist อยู่ที่ Server)
@@ -78,6 +80,7 @@ const HELP_TEXT = `p2pgate v${version} — อุโมงค์ TCP/UDP แบ�
       --no-mux: ปิด mux (SOCKS5 เปิด mux เป็นค่าเริ่มต้นตั้งแต่ 1.13.1)
       --compress: ขอให้ mux channel บีบอัดข้อมูล (ต้องเปิดฝั่ง Server ด้วย)
       --link: ใช้ลิงก์จากคำสั่ง p2pgate share (แทน -s/-p/--target)
+      --ui: เปิด PWA client บน 127.0.0.1:<port> ให้สแกน QR หรือวางลิงก์
 
   p2pgate share <port> [--ttl 30m] [--target share] [--config <path>]
       [--file <dir>]
@@ -211,9 +214,10 @@ Usage:
       --port: override the target port for this run only (not saved)
 
   p2pgate connect [-s <masterSecret>] [-p <password>] [--port <localPort>]
-      [--target <name>]
+      [--target <name>] [--ui <port>]
       Connect from a Client. Generates a client key automatically.
       --target: pick a service declared in the Server targets map
+      --ui: serve the client PWA on 127.0.0.1:<port> (scan a share QR or paste a link)
 
   p2pgate client [--config <path>] [--port <localPort>] [--pin-stdin]
       [--target <name>]
@@ -1088,7 +1092,138 @@ async function commandShare(values, positionals) {
     : t('🛑 ปิด share แล้ว\n', '🛑 Share stopped\n'))
 }
 
+/**
+ * `p2pgate connect --ui <port>`: run the client PWA. The tunnel starts only when
+ * a share link is scanned or pasted (or immediately when --link is given).
+ */
+async function commandConnectUi(values) {
+  const uiPort = Number(values.ui)
+  if (!Number.isInteger(uiPort) || uiPort < 1 || uiPort > 65535) {
+    const err = new Error('--ui must be a port between 1 and 65535')
+    err.code = 'PORT_INVALID'
+    throw err
+  }
+
+  if (values.socks5 !== undefined) {
+    const err = new Error('--ui works with share links; run connect without --ui for SOCKS5')
+    err.code = 'CONFIG_INVALID'
+    throw err
+  }
+
+  const conflicts = ['secret', 'password', 'secret-stdin', 'password-stdin', 'target', 'save']
+    .filter((key) => values[key] !== undefined)
+  if (conflicts.length > 0) {
+    const err = new Error(
+      '--ui cannot be combined with -s/-p/--target/--save; a share link carries them'
+    )
+    err.code = 'CONFIG_INVALID'
+    throw err
+  }
+
+  const configPath = values.config
+    ? resolveConfigPath(values.config)
+    : DEFAULT_CLIENT_CONFIG_PATH
+
+  let existing = null
+  try {
+    existing = await loadConfig(configPath)
+    if (existing.mode !== 'client') {
+      const err = new Error(
+        'config is for a server; choose another --config path for the client'
+      )
+      err.code = 'CONFIG_INVALID'
+      throw err
+    }
+  } catch (err) {
+    if (!err || err.code !== 'CONFIG_NOT_FOUND') throw err
+  }
+
+  const clientKeyPath = existing && existing.clientKeyPath
+    ? existing.clientKeyPath
+    : DEFAULT_CLIENT_KEY_PATH
+
+  if (!clientKeyExists(clientKeyPath)) {
+    const key = await generateClientKey(clientKeyPath)
+    process.stdout.write(t(
+      `\n🔑 สร้าง client key ใหม่แล้ว: ${key.path}\n`,
+      `\n🔑 Created a new client key: ${key.path}\n`
+    ))
+    process.stdout.write(t(
+      `   Public Key: ${key.publicKey}\n`,
+      `   Public Key: ${key.publicKey}\n`
+    ))
+  }
+
+  let localPort = 8022
+  if (values.port !== undefined) {
+    localPort = Number(values.port)
+    if (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535) {
+      const err = new Error('--port must be a number between 1 and 65535')
+      err.code = 'CONFIG_INVALID'
+      throw err
+    }
+  } else if (existing && Number.isInteger(existing.localPort)) {
+    localPort = existing.localPort
+  }
+
+  const logger = (message) => process.stderr.write(`${message}\n`)
+  const controller = createClientController({
+    clientKeyPath,
+    localPort,
+    mux: resolveMuxFlag(values),
+    log: logger
+  })
+
+  const ui = await startClientUiServer({
+    port: uiPort,
+    tokenPath: path.join(path.dirname(configPath), 'client-ui.token'),
+    controller,
+    log: logger
+  })
+
+  process.stdout.write(t('\n=== p2pgate connect (ui) ===\n', '\n=== p2pgate connect (ui) ===\n'))
+  process.stdout.write(t(
+    `📱 UI: ${ui.url}#t=${ui.token}\n`,
+    `📱 UI: ${ui.url}#t=${ui.token}\n`
+  ))
+  process.stdout.write(t(
+    '   เปิดบนมือถือเครื่องนี้ แล้วกด "Scan QR" หรือวางลิงก์\n',
+    '   Open it on this device, then tap "Scan QR" or paste a link\n'
+  ))
+
+  if (values.link !== undefined) {
+    try {
+      const status = await controller.connect(String(values.link))
+      process.stdout.write(t(
+        `\n✅ อุโมงค์พร้อมใช้งานแล้ว: 127.0.0.1:${status.port} (target ${status.target})\n`,
+        `\n✅ Tunnel is ready: 127.0.0.1:${status.port} (target ${status.target})\n`
+      ))
+    } catch (err) {
+      process.stderr.write(t(
+        `\n⚠️ เชื่อมต่อไม่สำเร็จ: ${err.message} (สแกนหรือวางลิงก์ใหม่ได้ใน UI)\n`,
+        `\n⚠️ Connect failed: ${err.message} (scan or paste another link in the UI)\n`
+      ))
+    }
+  }
+
+  process.stdout.write(t('กด Ctrl+C เพื่อหยุดอย่างปลอดภัย\n', 'Press Ctrl+C to stop safely\n'))
+
+  const signal = await waitForShutdownSignal()
+  process.stdout.write(t(
+    `\nได้รับสัญญาณ ${signal} กำลังปิดระบบ...\n`,
+    `\nReceived ${signal}; shutting down...\n`
+  ))
+
+  await controller.disconnect()
+  await ui.close()
+  process.stdout.write(t('ปิดระบบเรียบร้อย\n', 'Client stopped\n'))
+}
+
 async function commandConnect(values, positionals) {
+  if (values.ui !== undefined) {
+    return commandConnectUi(values, positionals)
+  }
+
   if (values.link !== undefined) {
     const share = decodeShareLink(String(values.link))
     if (values.secret || values.password ||
