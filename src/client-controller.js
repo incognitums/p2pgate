@@ -158,7 +158,7 @@ function createClientController(options = {}) {
         activeConnections: session.activeConnections || 0,
         muxActive: Boolean(session.muxActive),
         kind: info.kind,
-        openUrl: info.kind === 'http' ? `http://127.0.0.1:${info.port}/` : null,
+        openUrl: `http://127.0.0.1:${info.port}/`,
         error: null
       }
     }

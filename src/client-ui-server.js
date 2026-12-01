@@ -51,14 +51,22 @@ video{width:100%;border-radius:12px;background:#000;margin-top:.6rem;aspect-rati
 details{margin-top:.75rem}
 summary{cursor:pointer;color:var(--muted);font-size:.9rem}
 .pill{display:inline-block;padding:.1rem .5rem;border-radius:999px;background:#1b2a44;color:var(--muted);font-size:.75rem}
+.progress{display:flex;align-items:center;gap:.5rem;margin:-.35rem 0 .85rem;padding:.55rem .7rem;border-radius:10px;background:#16233b;border:1px solid var(--line);font-size:.9rem;color:var(--fg)}
+.progress.hidden{display:none}
+.spinner{flex:0 0 auto;width:14px;height:14px;border:2px solid rgba(232,238,252,.25);border-top-color:#60a5fa;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btn[aria-disabled="true"]{opacity:.55;pointer-events:none}
 #viewer{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--bg)}
 #viewer.hidden{display:none}
 .viewer-bar{display:flex;align-items:center;gap:.5rem;padding:.5rem .6rem;padding-top:calc(.5rem + env(safe-area-inset-top));background:var(--card);border-bottom:1px solid var(--line)}
 .viewer-bar button,.viewer-bar .btn{min-height:40px;padding:.4rem .7rem;font-size:.9rem;flex:0 0 auto}
 .viewer-url{flex:1 1 auto;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.72rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #frame{flex:1 1 auto;width:100%;border:0;background:transparent}
+.viewer-loading{position:absolute;left:0;right:0;bottom:0;top:52px;display:flex;align-items:center;justify-content:center;gap:.5rem;background:var(--bg);color:var(--muted);font-size:.9rem}
+.viewer-loading.hidden{display:none}
 </style></head><body>
 <header><h1>p2pgate</h1><span class="badge" id="mode">client</span></header>
+<div id="progress" class="progress hidden"><span class="spinner"></span><span id="progress-text"></span></div>
 <main id="app" class="hidden">
   <section class="card" id="idle">
     <h2>Connect to a share</h2>
@@ -97,6 +105,7 @@ summary{cursor:pointer;color:var(--muted);font-size:.9rem}
     <a id="viewer-open" class="btn ghost" target="_blank" rel="noopener" aria-label="open in tab">⤢</a>
   </div>
   <iframe id="frame" title="shared content"></iframe>
+  <div id="viewer-loading" class="viewer-loading hidden"><span class="spinner"></span> loading…</div>
 </section>
 <section id="login" class="login hidden">
   <div class="card">
@@ -169,6 +178,18 @@ function apiPost (path, payload) {
   })
 }
 
+function showProgress (text) {
+  const node = el('progress')
+  if (!node) return
+  if (!text) {
+    node.classList.add('hidden')
+    return
+  }
+  const label = el('progress-text')
+  if (label && label.textContent !== text) label.textContent = text
+  node.classList.remove('hidden')
+}
+
 function render (status) {
   if (!status) return
   lastStatus = status
@@ -182,21 +203,28 @@ function render (status) {
 
   if (ready) {
     const http = status.kind === 'http' || status.kind === 'unknown'
-    show('open', http)
+    show('open', http || status.kind === null)
     setText('target', 'port ' + status.port)
     setText('detail', (status.target ? 'target ' + status.target + ' · ' : '') +
       'remote ' + status.remotePort + ' · ' + status.mode + ' · up ' + ago(status.uptimeMs))
-    if (http) {
+    const open = el('open')
+    if (status.kind === null) {
+      open.textContent = 'Open files'
+      open.setAttribute('aria-disabled', 'true')
+    } else {
+      open.removeAttribute('aria-disabled')
       const isFiles = status.target === 'files'
-      const open = el('open')
       open.setAttribute('data-url', status.openUrl || ('http://127.0.0.1:' + status.port + '/'))
       if (open.textContent !== (isFiles ? 'Open files' : 'Open in browser')) {
         open.textContent = isFiles ? 'Open files' : 'Open in browser'
       }
     }
+
+    showProgress(status.kind === null ? 'Connected — waiting for the shared service to answer…' : '')
+
     setText('ssh-hint', status.kind === 'ssh' ? 'ssh -p ' + status.port + ' localhost' : '')
     setText('ready-status', status.kind === null
-      ? 'connected — checking what the other side serves…'
+      ? 'this can take a few seconds'
       : status.kind === 'unknown'
         ? 'no web/ssh answer — the shared service may be down or not HTTP'
         : status.activeConnections + ' active connection' +
@@ -204,6 +232,7 @@ function render (status) {
     return
   }
 
+  showProgress('')
   setText('ssh-hint', '')
   setText('ready-status', '')
 
@@ -244,6 +273,9 @@ function showLogin () {
 // closes the whole tab.
 function openViewer (url) {
   const frame = el('frame')
+  const loading = el('viewer-loading')
+  frame.onload = () => { if (loading) loading.classList.add('hidden') }
+  if (loading) loading.classList.remove('hidden')
   if (frame.getAttribute('src') !== url) frame.setAttribute('src', url)
   el('viewer-url').textContent = url.replace(/^https?:[/][/]/, '').split('/')[0]
   el('viewer-open').setAttribute('href', url + '#back=' + encodeURIComponent(location.origin + '/'))
@@ -263,28 +295,43 @@ function hideViewer () {
 }
 
 function maybeAutoOpen (status) {
-  if (!status || status.state !== 'ready' || status.kind !== 'http' || !status.openUrl) return
+  if (!status || status.state !== 'ready' || !status.openUrl) return
+  // A target named "files" is a p2pgate folder share: open it right away instead
+  // of waiting for the probe (the first tunnel connection can take seconds).
+  const isFileShare = status.target === 'files'
+  if (!isFileShare && status.kind !== 'http') return
   if (autoOpenedPort === status.port) return
   autoOpenedPort = status.port
   openViewer(status.openUrl)
 }
 
 async function connect (link) {
-  setText('link-status', 'connecting…', 'muted')
+  showProgress('Connecting to the share…')
+  setText('link-status', '', '')
   setText('scan-status', '', '')
+  const scanButton = el('scan')
+  const connectButton = el('connect')
+  if (scanButton) scanButton.disabled = true
+  if (connectButton) connectButton.disabled = true
+
   let result
   try {
     result = await apiPost('/api/connect', { link })
   } catch (err) {
+    showProgress('')
     setText('link-status', err.message, 'err')
     return
+  } finally {
+    if (scanButton) scanButton.disabled = false
+    if (connectButton) connectButton.disabled = false
   }
+
   if (!result.ok) {
+    showProgress('')
     setText('link-status', (result.error && result.error.message) || 'connect failed', 'err')
     return
   }
-  setText('link-status', '', '')
-  setText('scan-status', '', '')
+
   autoOpenedPort = null
   render(result.status)
   maybeAutoOpen(result.status)
@@ -433,7 +480,7 @@ function start () {
   token = localStorage.getItem(KEY)
   if (!token) { showLogin(); return }
   tick().then(() => {
-    if (!timer) timer = setInterval(tick, 3000)
+    if (!timer) timer = setInterval(tick, 1500)
   })
 }
 

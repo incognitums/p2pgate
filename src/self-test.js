@@ -2898,9 +2898,9 @@ async function main() {
       await new Promise((resolve) => setImmediate(resolve))
       const sshStatus = sshController.status()
       assert.equal(sshStatus.kind, 'ssh')
-      assert.equal(sshStatus.openUrl, null)
+      assert.equal(sshStatus.openUrl, 'http://127.0.0.1:51516/')
       await sshController.disconnect()
-      checks.push('client controller probes the target and only exposes an http url')
+      checks.push('client controller probes the target and exposes the local url')
 
       // the probe itself: http server, ssh banner, and a silent socket
       const probeHttpServer = net.createServer((socket) => {
