@@ -1,7 +1,7 @@
 # p2pgate — Handoff
 
 อัปเดตล่าสุด: 2026-12-01
-สถานะ: **v1.15.0 released**; `1.16.0-dev.4` บนเครื่อง (UI share/QR) รอปล่อย
+สถานะ: **v1.16.0** (share QR + client PWA) — กำลัง publish
 เจ้าของโปรเจกต์: incognitums
 
 เอกสารนี้เขียนไว้ให้เปิด session ใหม่แล้วทำงานต่อได้ทันทีโดยไม่ต้องไล่ประวัติแชท
@@ -53,16 +53,16 @@ inbound port ทำงานบน HyperDHT (Noise) พร้อม SCRAM mutual
 
 | รายการ | ค่า |
 |---|---|
-| Version | `1.15.0` |
-| npm `latest` | `1.15.0` (published 2026-12-01) |
+| Version | `1.16.0` |
+| npm `latest` | `1.15.0` (1.16.0 กำลังจะ publish) |
 | Git branch | `main` |
-| Commit | `ebc1189 release: v1.15.0` |
-| Tag | `v1.15.0` |
-| GitHub Release | `v1.15.0` = Latest |
+| Commit | `release: v1.16.0` (hash หลัง commit) |
+| Tag | `v1.16.0` (สร้างหลัง npm พร้อม) |
+| GitHub Release | `v1.16.0` (สร้างหลัง npm พร้อม) |
 | Working tree | clean หลัง release |
 | SonarCloud | 0 open issues (Security A, Reliability A, Maintainability A) |
-| Tests | `npm test` → PASSED (รวม compression + fastpath peek checks) |
-| src | 25 ไฟล์ (`src/mux.js`, `src/compress.js`), `src/self-test.js` ~2,620 บรรทัด |
+| Tests | `npm test` → PASSED (เพิ่ม client PWA, reconnect/health, concurrent share) |
+| src | 31 ไฟล์ (เพิ่ม `qr.js`, `pwa-assets.js`, `ui-http.js`, `client-controller.js`, `client-ui-server.js`, `target-probe.js`) |
 
 ### 2.1 Compression (opt-in, ต้องเปิดทั้งสองฝั่ง)
 

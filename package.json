@@ -1,6 +1,6 @@
 {
   "name": "p2pgate",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Lightweight P2P TCP gateway for SSH over HyperDHT (single dependency)",
   "license": "Apache-2.0",
   "author": "incognitums",

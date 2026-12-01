@@ -7,7 +7,9 @@
 
 - รอผลทดสอบ long-running และการสลับเครือข่าย
 
-### Added (1.16.0)
+## [1.16.0] - 2026-12-01
+
+### Added
 
 - **`p2pgate connect --ui <port>`** — client PWA: สแกน QR (BarcodeDetector) หรือวางลิงก์
   แล้วเริ่มท่อทันที
@@ -39,11 +41,11 @@
 - **ปุ่ม Send / Copy** ในรายการ share — Send ใช้ Web Share API (แชร์เข้าแอปใดก็ได้บน Android)
 - กด QR ซ้ำเพื่อซ่อน/แสดง โดย QR ไม่หายเมื่อ UI refresh
 
-### Changed (1.16.0)
+### Changed
 
 - เอา `GET /api/share/qr` และการเรียก `qrencode` ฝั่งเซิร์ฟเวอร์ออก (Termux ไม่มีแพ็กเกจนี้)
 
-### Fixed (1.16.0)
+### Fixed
 
 - **QR อ่านด้วยกล้องมือถือแล้วขึ้น "no usable data found"** — แอปกล้องไม่ยอมรับ custom scheme
   `p2pgate://` ตรง ๆ ตอนนี้ QR บรรจุข้อความ 2 บรรทัด (`p2pgate share 8557` + ลิงก์)
