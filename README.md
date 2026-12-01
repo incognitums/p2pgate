@@ -942,6 +942,9 @@ p2pgate connect --ui 8789
   until the first tunnel connection answers
 - while connecting the page says what it is waiting for ("Connecting to the share…",
   "waiting for the shared service…") and the Open button is shown but disabled
+- the status page shows how long the share is valid (`· 28m left`); when the tunnel stops
+  answering (two failed health checks) the page switches to **connection lost** with a
+  **Reconnect** button — the link stays in the client process, never in the browser
 - opening a file (text, image, …) stays inside that viewer; **↻** reloads and **⤢** opens
   the same URL in a real tab (the file page then shows its own "← Back to p2pgate")
 - the probe sends one HTTP/1.0 request to the local port only; nothing extra leaves the tunnel

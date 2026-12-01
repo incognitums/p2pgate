@@ -74,6 +74,7 @@ summary{cursor:pointer;color:var(--muted);font-size:.9rem}
     <button id="scan" class="wide">Scan QR</button>
     <video id="cam" playsinline muted autoplay class="hidden"></video>
     <div id="scan-status" class="muted"></div>
+    <button id="reconnect-idle" class="ghost wide hidden" style="margin-top:.6rem">Reconnect to the last share</button>
     <details>
       <summary>or paste a link</summary>
       <textarea id="link" spellcheck="false" autocapitalize="off" placeholder="p2pgate share 8022&#10;p2pgate://..."></textarea>
@@ -88,6 +89,7 @@ summary{cursor:pointer;color:var(--muted);font-size:.9rem}
       <div class="muted" id="detail"></div>
       <div class="actions">
         <a id="open" class="btn wide" rel="noopener">Open files</a>
+        <button id="reconnect" class="ghost wide hidden">Reconnect</button>
         <button id="copy-ssh" class="ghost">Copy ssh command</button>
         <button id="rescan" class="ghost">Scan another</button>
         <button id="disconnect" class="ghost wide">Disconnect</button>
@@ -178,7 +180,7 @@ function apiPost (path, payload) {
   })
 }
 
-function showProgress (text) {
+function showProgress (text, tone) {
   const node = el('progress')
   if (!node) return
   if (!text) {
@@ -187,26 +189,35 @@ function showProgress (text) {
   }
   const label = el('progress-text')
   if (label && label.textContent !== text) label.textContent = text
+  node.style.borderColor = tone === 'error' ? '#7f1d1d' : tone === 'warn' ? '#78350f' : ''
   node.classList.remove('hidden')
+}
+
+function remainingMinutes (expiresAt) {
+  if (!Number.isFinite(expiresAt)) return null
+  return Math.max(0, Math.round((expiresAt - Date.now()) / 60000))
 }
 
 function render (status) {
   if (!status) return
   lastStatus = status
-  const ready = status.state === 'ready'
+  const live = status.state === 'ready' || status.state === 'unreachable'
   if (!viewerOpen) {
-    show('idle', !ready)
-    show('ready', ready)
+    show('idle', !live)
+    show('ready', live)
   }
   const mode = el('mode')
   if (mode) mode.textContent = 'client · ' + status.state
 
-  if (ready) {
-    const http = status.kind === 'http' || status.kind === 'unknown'
-    show('open', http || status.kind === null)
+  const left = remainingMinutes(status.expiresAt)
+  const leftText = left === null ? '' : (left === 0 ? ' · expired' : ' · ' + left + 'm left')
+
+  if (live) {
+    const live = status.kind === 'http' || status.kind === 'unknown'
+    show('open', status.state !== 'unreachable' && (live || status.kind === null))
     setText('target', 'port ' + status.port)
     setText('detail', (status.target ? 'target ' + status.target + ' · ' : '') +
-      'remote ' + status.remotePort + ' · ' + status.mode + ' · up ' + ago(status.uptimeMs))
+      'remote ' + status.remotePort + ' · ' + status.mode + ' · up ' + ago(status.uptimeMs) + leftText)
     const open = el('open')
     if (status.kind === null) {
       open.textContent = 'Open files'
@@ -220,19 +231,34 @@ function render (status) {
       }
     }
 
-    showProgress(status.kind === null ? 'Connected — waiting for the shared service to answer…' : '')
+    show('reconnect', status.reconnectable === true)
+    show('reconnect-idle', false)
+
+    if (status.state === 'unreachable') {
+      showProgress(status.error && status.error.message
+        ? status.error.message
+        : 'connection lost', 'error')
+    } else if (left === 0) {
+      showProgress('this share has expired — scan a new QR', 'warn')
+    } else {
+      showProgress(status.kind === null ? 'Connected — waiting for the shared service to answer…' : '')
+    }
 
     setText('ssh-hint', status.kind === 'ssh' ? 'ssh -p ' + status.port + ' localhost' : '')
-    setText('ready-status', status.kind === null
-      ? 'this can take a few seconds'
-      : status.kind === 'unknown'
-        ? 'no web/ssh answer — the shared service may be down or not HTTP'
-        : status.activeConnections + ' active connection' +
-          (status.activeConnections === 1 ? '' : 's') + (status.muxActive ? ' · mux' : ''))
+    setText('ready-status', status.state === 'unreachable'
+      ? 'the tunnel is no longer answering'
+      : status.kind === null
+        ? 'this can take a few seconds'
+        : status.kind === 'unknown'
+          ? 'no web/ssh answer — the shared service may be down or not HTTP'
+          : status.activeConnections + ' active connection' +
+            (status.activeConnections === 1 ? '' : 's') + (status.muxActive ? ' · mux' : ''))
     return
   }
 
   showProgress('')
+  show('reconnect', false)
+  show('reconnect-idle', status.reconnectable === true)
   setText('ssh-hint', '')
   setText('ready-status', '')
 
@@ -253,8 +279,7 @@ async function tick () {
     if (lastStatus && lastStatus.state === 'ready' && result.status && result.status.state !== 'ready') {
       stopScan()
       if (viewerOpen) hideViewer()
-    }
-    render(result.status)
+    }    render(result.status)
     maybeAutoOpen(result.status)
   } catch (err) {
     if (err.message === 'unauthorized') showLogin()
@@ -435,6 +460,31 @@ el('open').addEventListener('click', (event) => {
   if (url) openViewer(url)
 })
 
+async function doReconnect () {
+  hideViewer()
+  showProgress('Reconnecting…')
+  let result
+  try {
+    result = await apiPost('/api/reconnect', {})
+  } catch (err) {
+    showProgress('')
+    setText('link-status', err.message, 'err')
+    return
+  }
+  if (!result.ok) {
+    showProgress('')
+    setText('link-status', (result.error && result.error.message) || 'reconnect failed', 'err')
+    return
+  }
+  autoOpenedPort = null
+  render(result.status)
+  maybeAutoOpen(result.status)
+  tick()
+}
+
+el('reconnect').addEventListener('click', doReconnect)
+el('reconnect-idle').addEventListener('click', doReconnect)
+
 el('viewer-back').addEventListener('click', () => {
   hideViewer()
 })
@@ -540,7 +590,7 @@ async function startClientUiServer(options = {}) {
         return jsonResponse(res, 200, { ok: true, status: controller.status() })
       }
 
-      if (pathname === '/api/connect' || pathname === '/api/disconnect') {
+      if (pathname === '/api/connect' || pathname === '/api/disconnect' || pathname === '/api/reconnect') {
         if (req.method !== 'POST') {
           res.writeHead(405, { allow: 'POST' })
           return res.end()
@@ -559,6 +609,24 @@ async function startClientUiServer(options = {}) {
         if (pathname === '/api/disconnect') {
           const status = await controller.disconnect()
           return jsonResponse(res, 200, { ok: true, status })
+        }
+
+        if (pathname === '/api/reconnect') {
+          busy = true
+          try {
+            const status = await controller.reconnect()
+            return jsonResponse(res, 200, { ok: true, status })
+          } catch (err) {
+            return jsonResponse(res, 400, {
+              ok: false,
+              error: {
+                code: (err && err.code) || 'RECONNECT_FAILED',
+                message: (err && err.message) || 'reconnect failed'
+              }
+            })
+          } finally {
+            busy = false
+          }
         }
 
         let body

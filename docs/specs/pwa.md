@@ -66,6 +66,9 @@ browser only talks to local HTTP.
   the probe: the first connection through a fresh tunnel takes seconds, and waiting for it
   is what made the flow feel stuck. A loading overlay covers the iframe until `load`.
   Non-file shares still wait for `kind: "http"` before jumping.
+- The controller keeps the last link in memory (`reconnectable` in the status; the browser
+  never receives it) and runs a health check every 12s for http/ssh targets. Two failures
+  move the session to `unreachable` with a message, leaving Reconnect and Scan available.
 - Local port defaults to 8022; when it is busy the controller retries with an ephemeral port
   and the UI shows the real one.
 - After connecting, `src/target-probe.js` looks at the local listener: an unsolicited `SSH-`

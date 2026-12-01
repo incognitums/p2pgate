@@ -20,6 +20,10 @@
   ของเบราว์เซอร์ (ซึ่งซ่อนอยู่ในเมนู ⋮) และไม่ต้องกด X ปิดแท็บ
   - **โฟลเดอร์ (`target=files`) เปิดทันที** ไม่รอผล probe และมี spinner "loading…"
     ระหว่างรอ connection แรกของท่อ
+  - **Reconnect + แจ้งเตือนเมื่อท่อหลุด** — เก็บลิงก์ล่าสุดไว้ในโปรเซสเท่านั้น
+    (ไม่ลง browser); health check ทุก 12 วิ พลาด 2 ครั้งติด → `unreachable` +
+    แบนเนอร์แดง "connection lost — the share may have ended" และปุ่ม Reconnect
+  - แสดงเวลาที่เหลือของ share (`· 28m left`) และเตือนเมื่อหมดอายุ
   - **client retry เมื่อเซิร์ฟเวอร์ share ตอบ "busy"** — share ยืนยันตัวตนได้ทีละรายการ
     เดิมคำขอที่มาพร้อมกัน (probe + iframe) ถูกปฏิเสธทันที; ตอนนี้ลองซ้ำสูงสุด 3 ครั้ง
   - ระหว่างเชื่อมต่อมีแถบสถานะ "Connecting to the share…" / "waiting for the shared service…"

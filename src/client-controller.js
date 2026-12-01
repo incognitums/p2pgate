@@ -36,11 +36,15 @@ function createClientController(options = {}) {
   const startSession = options.startSession || ((request) => defaultStartSession(options, request))
   const probe = typeof options.probe === 'function' ? options.probe : probeTarget
   const baseLocalPort = Number.isInteger(options.localPort) ? options.localPort : 8022
+  const healthIntervalMs = Number.isInteger(options.healthIntervalMs) ? options.healthIntervalMs : 12_000
 
   let session = null
   let state = 'idle'
   let info = null
   let error = null
+  let lastLink = null
+  let healthTimer = null
+  let healthFailures = 0
 
   async function closeSession() {
     if (!session) return
@@ -61,6 +65,7 @@ function createClientController(options = {}) {
     state = 'connecting'
     error = null
     info = null
+    stopHealth()
     await closeSession()
 
     let share
@@ -76,6 +81,9 @@ function createClientController(options = {}) {
       }
       throw controllerError(error.message, error.code)
     }
+
+    // Keep the credential in this process only; the browser never sees it again.
+    lastLink = typeof link === 'string' ? link : null
 
     let started
     try {
@@ -117,6 +125,8 @@ function createClientController(options = {}) {
     }
     state = 'ready'
     log(`client ready on 127.0.0.1:${address.port} (target ${info.target})`)
+    healthFailures = 0
+    startHealth()
 
     // Probe in the background: the first connection through the tunnel can take
     // a few seconds, and the UI should not wait on that.
@@ -137,7 +147,66 @@ function createClientController(options = {}) {
     return status()
   }
 
+  async function reconnect() {
+    if (!lastLink) {
+      throw controllerError('no share to reconnect to', 'CLIENT_NO_LINK')
+    }
+    return connect(lastLink)
+  }
+
+  function stopHealth() {
+    if (healthTimer) {
+      clearInterval(healthTimer)
+      healthTimer = null
+    }
+    healthFailures = 0
+  }
+
+  function startHealth() {
+    stopHealth()
+    if (healthIntervalMs <= 0) return
+
+    healthTimer = setInterval(() => {
+      void checkHealth()
+    }, healthIntervalMs)
+    if (typeof healthTimer.unref === 'function') healthTimer.unref()
+  }
+
+  // Two failed checks in a row mean the tunnel is gone (most often the share
+  // expired or the sharing process stopped). The session stays up so the user can
+  // reconnect without scanning again.
+  async function checkHealth() {
+    if (state !== 'ready' || !session) return
+    if (info.kind !== 'http' && info.kind !== 'ssh') return
+
+    let kind = 'unknown'
+    try {
+      kind = await probe(info.port, { timeoutMs: 4000 })
+    } catch {
+      kind = 'unknown'
+    }
+
+    if (state !== 'ready' || !session) return
+
+    if (kind === 'unknown') {
+      healthFailures += 1
+      if (healthFailures >= 2) {
+        stopHealth()
+        state = 'unreachable'
+        error = {
+          code: 'UNREACHABLE',
+          message: 'connection lost — the share may have ended'
+        }
+        log('tunnel health check failed twice; marking the session unreachable')
+      }
+      return
+    }
+
+    healthFailures = 0
+  }
+
   async function disconnect() {
+    stopHealth()
     await closeSession()
     state = 'idle'
     info = null
@@ -146,7 +215,7 @@ function createClientController(options = {}) {
   }
 
   function status() {
-    if (state === 'ready' && session) {
+    if ((state === 'ready' || state === 'unreachable') && session) {
       return {
         state,
         target: info.target,
@@ -159,7 +228,8 @@ function createClientController(options = {}) {
         muxActive: Boolean(session.muxActive),
         kind: info.kind,
         openUrl: `http://127.0.0.1:${info.port}/`,
-        error: null
+        reconnectable: Boolean(lastLink),
+        error
       }
     }
 
@@ -175,11 +245,12 @@ function createClientController(options = {}) {
       muxActive: false,
       kind: null,
       openUrl: null,
+      reconnectable: Boolean(lastLink),
       error
     }
   }
 
-  return { connect, disconnect, status, close: disconnect }
+  return { connect, disconnect, reconnect, status, close: disconnect }
 }
 
 module.exports = { createClientController }

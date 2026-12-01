@@ -2913,6 +2913,34 @@ async function main() {
       await sshController.disconnect()
       checks.push('client controller probes the target and exposes the local url')
 
+      // reconnect keeps the last link in the process, never in the browser
+      assert.equal(controller.status().reconnectable, true)
+      await controller.disconnect()
+      assert.equal(controller.status().reconnectable, true)
+      const again = await controller.reconnect()
+      assert.equal(again.state, 'ready')
+      await controller.disconnect()
+
+      // two failed health checks mark the session unreachable, keeping the link
+      let healthCalls = 0
+      const healthController = createClientController({
+        localPort: 9100,
+        healthIntervalMs: 25,
+        probe: async () => {
+          healthCalls += 1
+          return healthCalls <= 1 ? 'http' : 'unknown'
+        },
+        startSession: async () => fakeSession(51517)
+      })
+      await healthController.connect(link)
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      const dead = healthController.status()
+      assert.equal(dead.state, 'unreachable')
+      assert.equal(dead.reconnectable, true)
+      assert.ok(dead.error && dead.error.message)
+      await healthController.disconnect()
+      checks.push('client reconnect and health checks detect a dead share')
+
       // the probe itself: http server, ssh banner, and a silent socket
       const probeHttpServer = net.createServer((socket) => {
         socket.on('error', noop)
@@ -3000,8 +3028,23 @@ async function main() {
       assert.equal(stopOk.status, 200)
       assert.equal((await stopOk.json()).status.state, 'idle')
 
+      const reconnectOk = await fetch(`${clientUi.url}api/reconnect`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${clientUi.token}`,
+          'x-p2pgate-ui': '1'
+        }
+      })
+      assert.equal(reconnectOk.status, 200)
+      assert.equal((await reconnectOk.json()).status.state, 'ready')
+
+      await fetch(`${clientUi.url}api/disconnect`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${clientUi.token}`, 'x-p2pgate-ui': '1' }
+      })
+
       await clientUi.close()
-      checks.push('client PWA serves the scan page and gates connect/disconnect')
+      checks.push('client PWA serves the scan page and gates connect/reconnect/disconnect')
     }
 
     // fast-path cannot negotiate mux: must fall back, not break
