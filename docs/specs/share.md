@@ -89,7 +89,9 @@ port instead of an existing service. No dependency: `node:http` + `node:fs`.
 
 ## Out of scope (follow-ups)
 
-1. Terminal QR rendering (needs a QR encoder; no dependency added yet).
+1. Terminal QR rendering using the in-house encoder (`src/qr.js`) as a fallback when
+   `qrencode` is missing — useful on Termux, where no `qrencode` package exists.
+   The UI already draws its own QR client-side.
 2. `share list` / `share revoke` across shares (needs a small registry).
 3. Multiple simultaneous shares (today: one process per share, one DHT node each).
 4. Per-share `--compress`, `--once` (single connection), rate limits.

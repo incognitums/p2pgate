@@ -7,6 +7,21 @@
 
 - รอผลทดสอบ long-running และการสลับเครือข่าย
 
+### Added (1.16.0)
+
+- **QR ใน UI วาดฝั่งเบราว์เซอร์** — `src/qr.js` เป็น encoder ของตัวเอง (byte mode, ECC L,
+  version 1-15) ไม่เพิ่ม dependency และไม่ต้องมี `qrencode` บนเครื่อง
+- **ปุ่ม Send / Copy** ในรายการ share — Send ใช้ Web Share API (แชร์เข้าแอปใดก็ได้บน Android)
+- กด QR ซ้ำเพื่อซ่อน/แสดง โดย QR ไม่หายเมื่อ UI refresh
+
+### Changed (1.16.0)
+
+- เอา `GET /api/share/qr` และการเรียก `qrencode` ฝั่งเซิร์ฟเวอร์ออก (Termux ไม่มีแพ็กเกจนี้)
+
+### Fixed (1.16.0)
+
+- รายการ share ไม่ถูกแทนที่ด้วย `—` ทุก tick และ QR ที่เปิดอยู่ไม่ถูก refresh ลบ
+
 ## [1.15.0] - 2026-12-01
 
 ### Added

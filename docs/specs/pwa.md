@@ -35,6 +35,11 @@ PWA, with **no hosting, no domain and no TLS setup**.
    and expire with their TTL; the link is returned once and listed while active.
 4. **`--ui-target`** (done): adds a `__ui` target pointing at the UI port so a client can
    reach the UI through the tunnel without a separate `share`. The UI token still gates it.
+5. **Share sharing from the phone** (done, 1.16.0): each share row has **Send**
+   (`navigator.share`), **Copy** (clipboard with an `alert` fallback) and **QR**.
+   The QR is generated in the browser by `src/qr.js`, a self-contained byte-mode encoder
+   (ECC L, versions 1-15, about 500 bytes); nothing is installed on the server and no
+   request leaves the page. `qrencode` stays optional and is only used by the CLI.
 
 ## Non-goals
 

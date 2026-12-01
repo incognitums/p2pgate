@@ -1,7 +1,7 @@
 # p2pgate — Handoff
 
-อัปเดตล่าสุด: 2026-11-21
-สถานะ: **v1.15.0 released** (PWA UI + share integration)
+อัปเดตล่าสุด: 2026-12-01
+สถานะ: **v1.15.0 released**; `1.16.0-dev.4` บนเครื่อง (UI share/QR) รอปล่อย
 เจ้าของโปรเจกต์: incognitums
 
 เอกสารนี้เขียนไว้ให้เปิด session ใหม่แล้วทำงานต่อได้ทันทีโดยไม่ต้องไล่ประวัติแชท
@@ -76,12 +76,18 @@ inbound port ทำงานบน HyperDHT (Noise) พร้อม SCRAM mutual
 - `compress: "auto"` (สุ่ม 32 KiB/60 ms, ตัดสินครั้งเดียวต่อ process) + bomb guard (4 GiB / 1000×)
 - รายละเอียด + gate ก่อนปล่อย: `docs/spikes/compress-mux.md`
 
-## 2.2 Local UI / PWA (slice 1 บน main, ยังไม่ปล่อย)
+## 2.2 Local UI / PWA
 
-- `p2pgate server --ui <port>` → หน้า status อ่านอย่างเดียวบน `127.0.0.1`
-- token ต่อโปรเซส อยู่ใน URL fragment (`#t=...`), เก็บใน localStorage
-- manifest + service worker → ติดตั้ง PWA บน Android/Chrome ได้; เดสก์ท็อปใช้ได้
-- สเปก/slices ถัดไป (actions, share integration): `docs/specs/pwa.md`
+- `p2pgate server --ui <port>` → หน้า status/controls บน `127.0.0.1`
+- token อยู่ใน URL fragment (`#t=...`), เก็บใน localStorage และ persist ที่ `ui.token`
+  ในโฟลเดอร์ config (ไม่เปลี่ยนเมื่อ restart)
+- manifest + service worker (network-first) → ติดตั้ง PWA บน Android/Chrome ได้; เดสก์ท็อปใช้ได้
+- Actions: revoke client, show/hide Session PIN, สร้าง/ดู/revoke share (สูงสุด 3, มี TTL)
+- Share row มี **Send** (Web Share), **Copy**, **QR** — QR วาดในเบราว์เซอร์ด้วย
+  `src/qr.js` (encoder ของเราเอง, ไม่เพิ่ม dependency, ไม่ต้องมี `qrencode`)
+- ทดสอบจริงแล้ว (1.16.0-dev.4): Android + Windows ผ่าน `__ui`, QR version 9 อ่านได้,
+  ปุ่ม QR ซ่อน/แสดงได้ และไม่หายเมื่อ tick ทุก 5 วินาที
+- สเปก/slices: `docs/specs/pwa.md`
 - iOS: ต้องเข้าถึง `127.0.0.1` ของเครื่องที่รัน server (ยังไม่มี client บน iOS)
 
 ตรวจสถานะเร็ว ๆ:
