@@ -270,6 +270,17 @@ function createShareManager(options = {}) {
       }))
     },
 
+    get (id) {
+      const entry = shares.get(id)
+      if (!entry) return null
+      return {
+        id,
+        link: entry.share.link,
+        port: entry.share.port,
+        expiresAt: entry.share.expiresAt
+      }
+    },
+
     async revoke (id) {
       const entry = shares.get(id)
       if (!entry) return false

@@ -9,6 +9,7 @@ const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
 const zlib = require('node:zlib')
+const { spawnSync } = require('node:child_process')
 const { timingSafeEqual } = require('node:crypto')
 
 const APP_HTML = `<!doctype html>
@@ -188,8 +189,11 @@ async function renderShares () {
 
     list.innerHTML = shares.map((share) => {
       const minutes = Math.max(0, Math.round((share.expiresAt - Date.now()) / 60000))
-      return '<div class="row"><span>port ' + esc(share.port) + ' · ' + minutes + 'm left</span>' +
-        '<button data-action="revoke-share" data-id="' + esc(share.id) + '">Revoke</button></div>' +
+      return '<div class="row"><span>port ' + esc(share.port) + ' · ' + minutes + 'm left</span><span>' +
+        '<button data-action="share-qr" data-id="' + esc(share.id) + '">QR</button> ' +
+        '<button data-action="copy-share" data-link="' + esc(share.link) + '">Copy</button> ' +
+        '<button data-action="revoke-share" data-id="' + esc(share.id) + '">Revoke</button></span></div>' +
+        '<div id="qr-' + esc(share.id) + '" style="background:#fff;display:none;width:180px;padding:6px;border-radius:8px;margin:.4rem 0"></div>' +
         '<div class="muted" style="word-break:break-all;font-size:.72rem">' + esc(share.link) + '</div>'
     }).join('')
   } catch {
@@ -296,6 +300,35 @@ el('app').addEventListener('click', async (event) => {
       const result = await apiPost('/api/share', { port, ttlMinutes: ttl })
       if (result.ok) alert('Share created: ' + result.share.link)
       else alert(result.message || result.error)
+    } else if (action === 'copy-share') {
+      const link = button.getAttribute('data-link')
+      try {
+        await navigator.clipboard.writeText(link)
+        button.textContent = 'Copied'
+        setTimeout(() => { button.textContent = 'Copy' }, 1500)
+      } catch {
+        alert(link)
+      }
+    } else if (action === 'share-qr') {
+      const id = button.getAttribute('data-id')
+      const box = el('qr-' + id)
+      if (!box) return
+      if (box.dataset.loaded === '1') {
+        box.style.display = box.style.display === 'none' ? 'block' : 'none'
+        return
+      }
+      const res = await fetch('/api/share/qr?id=' + encodeURIComponent(id), {
+        headers: { authorization: 'Bearer ' + token }
+      })
+      if (!res.ok) {
+        alert(res.status === 503
+          ? 'Install qrencode on the server to show a QR'
+          : 'QR unavailable')
+        return
+      }
+      box.innerHTML = await res.text()
+      box.dataset.loaded = '1'
+      box.style.display = 'block'
     } else if (action === 'revoke-share') {
       if (!confirm('Revoke this share?')) return
       const result = await apiPost('/api/share/revoke', { id: button.getAttribute('data-id') })
@@ -532,8 +565,17 @@ function redactStatus(status) {
   }
 }
 
-function loadOrCreateToken(tokenPath) {
-  if (typeof tokenPath !== 'string' || tokenPath.trim() === '') {
+function renderQrSvg(text) {
+  const result = spawnSync('qrencode', ['-t', 'SVG', '-o', '-', text], {
+    encoding: 'utf8',
+    timeout: 5_000,
+    windowsHide: true
+  })
+  if (result.error || result.status !== 0 || !result.stdout) return null
+  return result.stdout
+}
+
+function loadOrCreateToken(tokenPath) {  if (typeof tokenPath !== 'string' || tokenPath.trim() === '') {
     return crypto.randomBytes(24).toString('hex')
   }
 
@@ -649,6 +691,40 @@ async function startUiServer(options = {}) {
 
     if (pathname.startsWith('/api/share')) {
       const authed = safeEqual(tokenFrom(req) || '', token)
+
+      if (pathname === '/api/share/qr' && req.method === 'GET') {
+        if (!authed) {
+          res.writeHead(401, { 'content-type': 'application/json; charset=utf-8' })
+          res.end('{"ok":false,"error":"UNAUTHORIZED"}')
+          return
+        }
+        if (!shareManager) {
+          res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
+          res.end('{"ok":false,"error":"SHARES_DISABLED"}')
+          return
+        }
+
+        const share = shareManager.get(url.searchParams.get('id') || '')
+        if (!share) {
+          res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
+          res.end('{"ok":false,"error":"SHARE_NOT_FOUND"}')
+          return
+        }
+
+        const svg = renderQrSvg(share.link)
+        if (!svg) {
+          res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' })
+          res.end('{"ok":false,"error":"QR_UNAVAILABLE"}')
+          return
+        }
+
+        res.writeHead(200, {
+          'content-type': 'image/svg+xml; charset=utf-8',
+          'cache-control': 'no-store'
+        })
+        res.end(svg)
+        return
+      }
 
       if (pathname === '/api/shares' && req.method === 'GET') {
         if (!authed) {
