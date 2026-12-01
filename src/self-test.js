@@ -29,6 +29,7 @@ const {
 } = require('./keygen')
 const { startServer, AlertRateLimiter } = require('./server')
 const { startShare, encodeShareLink, decodeShareLink, createShareManager } = require('./share')
+const { qrSvg: qrSvgFor } = require('./qr')
 const { startFileServer } = require('./file-server')
 const { startClient, resolveMuxEnabled } = require('./client')
 const { AuthGuard } = require('./auth-guard')
@@ -2678,6 +2679,15 @@ async function main() {
 
       const worker = await fetch(`${uiServer.ui.url}sw.js`)
       assert.equal(worker.status, 200)
+
+      const qrJs = await fetch(`${uiServer.ui.url}qr.js`)
+      assert.equal(qrJs.status, 200)
+      const qrSource = await qrJs.text()
+      assert.doesNotThrow(() => new Function(qrSource))
+
+      const qrSvg = qrSvgFor('p2pgate://' + 'a'.repeat(64))
+      assert.ok(qrSvg.startsWith('<svg xmlns'))
+      assert.equal(qrSvgFor('x'.repeat(600)), null)
 
       const icon = await fetch(`${uiServer.ui.url}icon-512.png`)
       assert.equal(icon.status, 200)

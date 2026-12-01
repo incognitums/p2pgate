@@ -9,8 +9,9 @@ const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
 const zlib = require('node:zlib')
-const { spawnSync } = require('node:child_process')
 const { timingSafeEqual } = require('node:crypto')
+
+const QR_JS = fs.readFileSync(path.join(__dirname, 'qr.js'), 'utf8')
 
 const APP_HTML = `<!doctype html>
 <html lang="en"><head>
@@ -56,6 +57,7 @@ input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--lin
     <p id="error" class="hidden" style="color:#f87171"></p>
   </div>
 </section>
+<script src="/qr.js"></script>
 <script src="/app.js"></script>
 </body></html>`
 
@@ -192,7 +194,7 @@ async function renderShares () {
       return '<div class="row"><span>port ' + esc(share.port) + ' · ' + minutes + 'm left</span><span>' +
         '<button data-action="send-share" data-link="' + esc(share.link) + '">Send</button> ' +
         '<button data-action="copy-share" data-link="' + esc(share.link) + '">Copy</button> ' +
-        '<button data-action="share-qr" data-id="' + esc(share.id) + '">QR</button> ' +
+        '<button data-action="share-qr" data-id="' + esc(share.id) + '" data-link="' + esc(share.link) + '">QR</button> ' +
         '<button data-action="revoke-share" data-id="' + esc(share.id) + '">Revoke</button></span></div>' +
         '<div id="qr-' + esc(share.id) + '" style="background:#fff;display:none;width:180px;padding:6px;border-radius:8px;margin:.4rem 0"></div>' +
         '<div class="muted" style="word-break:break-all;font-size:.72rem">' + esc(share.link) + '</div>'
@@ -327,23 +329,18 @@ el('app').addEventListener('click', async (event) => {
         alert(link)
       }
     } else if (action === 'share-qr') {
-      const id = button.getAttribute('data-id')
-      const box = el('qr-' + id)
+      const box = el('qr-' + button.getAttribute('data-id'))
       if (!box) return
       if (box.dataset.loaded === '1') {
         box.style.display = box.style.display === 'none' ? 'block' : 'none'
         return
       }
-      const res = await fetch('/api/share/qr?id=' + encodeURIComponent(id), {
-        headers: { authorization: 'Bearer ' + token }
-      })
-      if (!res.ok) {
-        alert(res.status === 503
-          ? 'Install qrencode on the server to show a QR'
-          : 'QR unavailable')
+      const svg = typeof qrSvg === 'function' ? qrSvg(button.getAttribute('data-link')) : null
+      if (!svg) {
+        alert('This link is too long for a QR code')
         return
       }
-      box.innerHTML = await res.text()
+      box.innerHTML = svg
       box.dataset.loaded = '1'
       box.style.display = 'block'
     } else if (action === 'revoke-share') {
@@ -476,8 +473,8 @@ const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 </svg>`
 
 const SW = `'use strict'
-const CACHE = 'p2pgate-ui-v3'
-const SHELL = ['/', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
+const CACHE = 'p2pgate-ui-v4'
+const SHELL = ['/', '/app.js', '/qr.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)))
   self.skipWaiting()
@@ -582,17 +579,8 @@ function redactStatus(status) {
   }
 }
 
-function renderQrSvg(text) {
-  const result = spawnSync('qrencode', ['-t', 'SVG', '-o', '-', text], {
-    encoding: 'utf8',
-    timeout: 5_000,
-    windowsHide: true
-  })
-  if (result.error || result.status !== 0 || !result.stdout) return null
-  return result.stdout
-}
-
-function loadOrCreateToken(tokenPath) {  if (typeof tokenPath !== 'string' || tokenPath.trim() === '') {
+function loadOrCreateToken(tokenPath) {
+  if (typeof tokenPath !== 'string' || tokenPath.trim() === '') {
     return crypto.randomBytes(24).toString('hex')
   }
 
@@ -709,40 +697,6 @@ async function startUiServer(options = {}) {
     if (pathname.startsWith('/api/share')) {
       const authed = safeEqual(tokenFrom(req) || '', token)
 
-      if (pathname === '/api/share/qr' && req.method === 'GET') {
-        if (!authed) {
-          res.writeHead(401, { 'content-type': 'application/json; charset=utf-8' })
-          res.end('{"ok":false,"error":"UNAUTHORIZED"}')
-          return
-        }
-        if (!shareManager) {
-          res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
-          res.end('{"ok":false,"error":"SHARES_DISABLED"}')
-          return
-        }
-
-        const share = shareManager.get(url.searchParams.get('id') || '')
-        if (!share) {
-          res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
-          res.end('{"ok":false,"error":"SHARE_NOT_FOUND"}')
-          return
-        }
-
-        const svg = renderQrSvg(share.link)
-        if (!svg) {
-          res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' })
-          res.end('{"ok":false,"error":"QR_UNAVAILABLE"}')
-          return
-        }
-
-        res.writeHead(200, {
-          'content-type': 'image/svg+xml; charset=utf-8',
-          'cache-control': 'no-store'
-        })
-        res.end(svg)
-        return
-      }
-
       if (pathname === '/api/shares' && req.method === 'GET') {
         if (!authed) {
           res.writeHead(401, { 'content-type': 'application/json; charset=utf-8' })
@@ -839,6 +793,7 @@ async function startUiServer(options = {}) {
     const staticFiles = {
       '/': ['text/html; charset=utf-8', APP_HTML],
       '/app.js': ['text/javascript; charset=utf-8', APP_JS],
+      '/qr.js': ['text/javascript; charset=utf-8', QR_JS],
       '/manifest.webmanifest': ['application/manifest+json; charset=utf-8', MANIFEST],
       '/sw.js': ['text/javascript; charset=utf-8', SW],
       '/icon.svg': ['image/svg+xml', ICON],
