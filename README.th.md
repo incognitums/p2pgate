@@ -917,6 +917,7 @@ p2pgate connect --ui 8789
   พร้อมปุ่ม **Open in browser**, **Copy ssh command**, **Scan another**, **Disconnect**
 - ถ้าปลายทางเป็น HTTP (เช่น `p2pgate share --file ...`) เบราว์เซอร์จะกระโดดเข้าหน้าไฟล์ให้เลย
   ส่วน SSH จะไม่เปิดเบราว์เซอร์ แต่โชว์ `ssh -p <port> localhost` ให้คัดลอก
+- หน้ารายการไฟล์มีปุ่ม **← Back to p2pgate** กลับมาหน้า client ได้ (ส่ง `#back=<ui url>` ไปด้วย)
 - ใช้ร่วมกับ `--link` ได้: `p2pgate connect --ui 8789 --link 'p2pgate://...'`
 - token เก็บที่ `client-ui.token` ข้างไฟล์ config → bookmark/PWA ไม่ต้องกรอกซ้ำ
 - เบราว์เซอร์เปิดท่อเองไม่ได้ (HyperDHT ต้องใช้ UDP socket จริง) — คำสั่งนี้คือ process

@@ -940,6 +940,8 @@ p2pgate connect --ui 8789
 - if the target speaks HTTP (for example `p2pgate share --file ...`) the browser jumps
   straight to the file listing; an SSH target stays on the status page and shows
   `ssh -p <port> localhost` instead of a useless browser link
+- the file listing has a **← Back to p2pgate** button that returns to the client page
+  (the client passes `#back=<ui url>` when it opens the listing)
 - the probe sends one HTTP/1.0 request to the local port only; nothing extra leaves the tunnel
 - `--ui` combines with `--link`: `p2pgate connect --ui 8789 --link 'p2pgate://...'` connects
   right away and keeps the UI open

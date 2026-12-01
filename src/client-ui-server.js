@@ -73,7 +73,7 @@ summary{cursor:pointer;color:var(--muted);font-size:.9rem}
       <div class="big" id="target">—</div>
       <div class="muted" id="detail"></div>
       <div class="actions">
-        <a id="open" class="btn wide" target="_blank" rel="noopener">Open in browser</a>
+        <a id="open" class="btn wide" rel="noopener">Open in browser</a>
         <button id="copy-ssh" class="ghost">Copy ssh command</button>
         <button id="rescan" class="ghost">Scan another</button>
         <button id="disconnect" class="ghost wide">Disconnect</button>
@@ -170,7 +170,7 @@ function render (status) {
     if (http) {
       const isFiles = status.target === 'files'
       const open = el('open')
-      const href = status.openUrl || ('http://127.0.0.1:' + status.port + '/')
+      const href = withBack(status.openUrl || ('http://127.0.0.1:' + status.port + '/'))
       if (open.getAttribute('href') !== href) open.setAttribute('href', href)
       if (open.textContent !== (isFiles ? 'Open files' : 'Open in browser')) {
         open.textContent = isFiles ? 'Open files' : 'Open in browser'
@@ -220,11 +220,15 @@ function showLogin () {
 
 // A file/HTTP share should land on the listing without an extra tap. The port is
 // remembered for the tab so pressing Back does not bounce forward again.
+function withBack (url) {
+  return url + '#back=' + encodeURIComponent(location.origin + '/')
+}
+
 function maybeAutoOpen (status) {
   if (!status || status.state !== 'ready' || status.kind !== 'http' || !status.openUrl) return
   if (sessionStorage.getItem('p2pgate.autonav') === String(status.port)) return
   sessionStorage.setItem('p2pgate.autonav', String(status.port))
-  location.href = status.openUrl
+  location.href = withBack(status.openUrl)
 }
 
 async function connect (link) {

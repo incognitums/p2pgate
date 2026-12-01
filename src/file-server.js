@@ -62,7 +62,7 @@ function humanSize(bytes) {
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[index]}`
 }
 
-function page(title, body) {
+function page(title, body, script) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -77,7 +77,14 @@ a{color:#3b82f6;text-decoration:none;overflow-wrap:anywhere}
 a:hover{text-decoration:underline}
 .meta{color:#8a8a8a;font-size:.85rem;margin-left:auto;white-space:nowrap}
 .empty{color:#8a8a8a}
-</style></head><body>${body}</body></html>`
+#bar{display:flex;align-items:center;gap:.5rem;margin:0 0 1rem}
+#bar[hidden]{display:none}
+#back{display:inline-flex;align-items:center;gap:.4rem;padding:.5rem .9rem;border-radius:10px;background:#2563eb;color:#fff;font-size:.92rem;font-weight:600}
+#back:hover{text-decoration:none;filter:brightness(1.1)}
+</style></head><body>
+<div id="bar" hidden><a id="back" href="/">← Back to p2pgate</a></div>
+${body}${script ? `\n${script}` : ''}
+</body></html>`
 }
 
 function redirect(res, location) {
@@ -129,12 +136,25 @@ async function listDirectory(res, dir, urlPath) {
   if (rows.length === 0) rows.push('<li class="empty">empty directory</li>')
 
   const body = `<h1>${escapeHtml(urlPath)}</h1><ul>${rows.join('')}</ul>`
-  const html = page(urlPath, body)
+  const script = `<script>
+(function () {
+  var key = 'p2pgate.back'
+  var m = /[#&]back=([^&]+)/.exec(location.hash)
+  if (m) { try { sessionStorage.setItem(key, decodeURIComponent(m[1])) } catch (e) {} }
+  var back = null
+  try { back = sessionStorage.getItem(key) } catch (e) {}
+  if (!back) return
+  var bar = document.getElementById('bar')
+  var link = document.getElementById('back')
+  if (bar && link) { link.href = back; bar.hidden = false }
+})()
+</script>`
+  const html = page(urlPath, body, script)
   res.writeHead(200, {
     'content-type': 'text/html; charset=utf-8',
     'content-length': Buffer.byteLength(html),
     'x-content-type-options': 'nosniff',
-    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'"
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
   })
   res.end(html)
 }

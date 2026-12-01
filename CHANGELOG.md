@@ -16,6 +16,8 @@
   - ถ้าเป็น SSH จะไม่เปิดเบราว์เซอร์ แต่โชว์ `ssh -p <port> localhost` ให้คัดลอก
   - หน้า status: target, local port, uptime, จำนวน connection + Open / Copy ssh / Disconnect
   - token persist ที่ `client-ui.token`; ใช้ร่วมกับ `--link` ได้
+- **ไฟล์ที่เปิดจาก client มีปุ่ม "← Back to p2pgate"** — หน้ารายการไฟล์ของ `share --file`
+  พาเรากลับหน้า client ได้ (จำปลายทางผ่าน `#back=` + sessionStorage) และคงอยู่ตอนเข้าซับโฟลเดอร์
 - **Share card แยกชัดเป็น 2 ส่วน** — "Share a port" (SSH/web app) กับ "Share a folder"
   (read-only file list) พร้อมคำอธิบายสั้น ๆ ใต้หัวข้อ; ช่อง folder path รับ `~/...`
   - ถ้าแชร์พอร์ตที่ไม่มีอะไรรออยู่ จะขึ้นเตือนสีเหลือง "nothing is listening on port …"
