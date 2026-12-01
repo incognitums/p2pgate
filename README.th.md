@@ -895,7 +895,8 @@ p2pgate connect --target __ui --port 8788
 - ติดตั้งเป็น PWA บน Android/Chrome ได้ และใช้ได้บนเบราว์เซอร์เดสก์ท็อป
 - แสดง uptime, connections, mux carriers/channels, traffic และ active streams
 - action: revoke client ที่กำลังเชื่อมต่อ, แสดง Session PIN (ถ้าเปิดใช้)
-- แชร์พอร์ตจาก UI (สร้าง/ดู/revoke) เมื่อ server รันด้วย `--ui`
+- แชร์พอร์ต **หรือโฟลเดอร์** จาก UI (สร้าง/ดู/revoke) เมื่อ server รันด้วย `--ui`
+  — ช่อง "folder path" รับ path เต็มหรือ `~/...` แล้วสร้าง file share + QR ให้สแกนต่อ
 - `--ui-target` เพิ่ม target `__ui` ให้ client เปิด UI ผ่านท่อได้
 - ในหน้า share มีปุ่ม **Send** (Web Share), **Copy** และ **QR** (วาดในเบราว์เซอร์ ไม่ต้องติดตั้ง `qrencode`)
 - iOS: Add to Home Screen ได้ แต่ต้องเข้าถึง `127.0.0.1` ของเครื่องที่รัน server ได้

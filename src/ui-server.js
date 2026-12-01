@@ -7,6 +7,7 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const http = require('node:http')
+const os = require('node:os')
 const path = require('node:path')
 const { timingSafeEqual } = require('node:crypto')
 const { ICON, ICON_192, ICON_512, makeManifest, makeServiceWorker } = require('./pwa-assets')
@@ -48,7 +49,12 @@ input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--lin
 .share-form input{width:auto;min-width:0}
 .share-form #share-port{flex:1 1 110px;max-width:130px}
 .share-form #share-ttl{flex:0 0 84px}
-.share-form button{flex:0 0 auto;min-width:96px}
+.share-form #share-path{flex:1 1 0;min-width:0}
+.share-form #share-file-ttl{flex:0 0 78px}
+.share-form button{flex:0 0 auto;min-width:92px}
+.share-form.files{flex-wrap:wrap}
+.share-form.files #share-path{flex:1 1 100%}
+.share-form.files #share-file{flex:1 1 auto}
 #share-status{min-height:1.15rem;margin:.45rem 0 .1rem;font-size:.85rem}
 .share-item{padding:.6rem 0;border-top:1px solid var(--line)}
 .share-item:first-child{border-top:0}
@@ -151,11 +157,15 @@ function mount () {
     '<div class="card" style="margin-top:.75rem"><h2>Targets</h2><div id="targets-list"></div></div>' +
     '<div class="card" style="margin-top:.75rem"><h2>Sessions</h2><div id="sessions"></div></div>' +
     '<div class="card" style="margin-top:.75rem"><h2>Session PIN</h2><div id="pin"></div></div>' +
-    '<div class="card" style="margin-top:.75rem"><h2>Share a port</h2>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Share</h2>' +
     '<div class="share-form">' +
     '<input id="share-port" type="number" min="1" max="65535" inputmode="numeric" placeholder="port">' +
     '<input id="share-ttl" type="number" min="1" max="1440" inputmode="numeric" value="30" aria-label="minutes">' +
-    '<button id="share-create" data-action="create-share">Share</button></div>' +
+    '<button id="share-create" data-action="create-share">Port</button></div>' +
+    '<div class="share-form files" style="margin-top:.45rem">' +
+    '<input id="share-path" type="text" placeholder="folder path" spellcheck="false" autocapitalize="off">' +
+    '<input id="share-file-ttl" type="number" min="1" max="1440" inputmode="numeric" value="30" aria-label="minutes">' +
+    '<button id="share-file" data-action="create-file-share">Folder</button></div>' +
     '<div id="share-status" class="muted" aria-live="polite"></div>' +
     '<div id="share-list"></div></div>'
 }
@@ -250,7 +260,9 @@ async function renderShares () {
     setHtml('share-list', shares.map((share) => {
       const minutes = Math.max(0, Math.round((share.expiresAt - Date.now()) / 60000))
       return '<div class="share-item">' +
-        '<div class="share-meta"><span>port ' + esc(share.port) + '</span>' +
+        '<div class="share-meta"><span>' + (share.fileRoot
+          ? 'folder ' + esc(share.fileRoot)
+          : 'port ' + esc(share.port)) + '</span>' +
         '<span class="pill">' + minutes + 'm left</span></div>' +
         '<div class="share-actions">' +
         '<button data-action="send-share" data-link="' + esc(share.link) + '">Send</button>' +
@@ -394,6 +406,36 @@ el('app').addEventListener('click', async (event) => {
         }
       } catch (err) {
         shareStatus(err.message || 'create failed', true)
+      } finally {
+        button.disabled = false
+        button.textContent = label
+      }
+    } else if (action === 'create-file-share') {
+      const pathValue = String((el('share-path') || {}).value || '').trim()
+      const ttl = Number((el('share-file-ttl') || {}).value || 30)
+      if (pathValue === '') {
+        shareStatus('enter the folder path to share', true)
+        return
+      }
+      if (!Number.isInteger(ttl) || ttl < 1 || ttl > 1440) {
+        shareStatus('minutes must be between 1 and 1440', true)
+        return
+      }
+
+      const label = button.textContent
+      button.disabled = true
+      button.textContent = 'Starting…'
+      shareStatus('starting folder share…')
+      try {
+        const result = await apiPost('/api/share-file', { path: pathValue, ttlMinutes: ttl })
+        if (result.ok) {
+          shareStatus('folder shared — tap QR to scan it')
+          await renderShares()
+        } else {
+          shareStatus(result.message || result.error || 'share failed', true)
+        }
+      } catch (err) {
+        shareStatus(err.message || 'share failed', true)
       } finally {
         button.disabled = false
         button.textContent = label
@@ -678,6 +720,35 @@ async function startUiServer(options = {}) {
 
           const share = await shareManager.create({
             port,
+            ttlMs: ttlMinutes * 60_000
+          })
+
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, share }))
+          return
+        }
+
+        if (pathname === '/api/share-file') {
+          let pathValue = typeof body.path === 'string' ? body.path.trim() : ''
+          const ttlMinutes = body.ttlMinutes === undefined ? 30 : Number(body.ttlMinutes)
+
+          if (pathValue === '~' || pathValue.startsWith('~/') || pathValue.startsWith('~\\')) {
+            pathValue = path.join(os.homedir(), pathValue.slice(1))
+          }
+
+          if (pathValue === '') {
+            res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+            res.end('{"ok":false,"error":"PATH_REQUIRED"}')
+            return
+          }
+          if (!Number.isInteger(ttlMinutes) || ttlMinutes < 1 || ttlMinutes > 1440) {
+            res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+            res.end('{"ok":false,"error":"TTL_INVALID"}')
+            return
+          }
+
+          const share = await shareManager.create({
+            fileRoot: pathValue,
             ttlMs: ttlMinutes * 60_000
           })
 

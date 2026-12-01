@@ -2785,6 +2785,53 @@ async function main() {
       assert.equal((await afterRevoke.json()).shares.length, 0)
       checks.push('UI can create, list and revoke shares')
 
+      const uiFileDir = await fs.mkdtemp(path.join(tempDir, 'ui-share-files-'))
+      await fs.writeFile(path.join(uiFileDir, 'ui.txt'), 'ui share file\n')
+
+      const missingPath = await fetch(`${uiServer.ui.url}api/share-file`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${uiServer.ui.token}`,
+          'content-type': 'application/json',
+          'x-p2pgate-ui': '1'
+        },
+        body: JSON.stringify({ path: path.join(tempDir, 'nope-does-not-exist'), ttlMinutes: 1 })
+      })
+      assert.equal(missingPath.status, 400)
+
+      const createFileShare = await fetch(`${uiServer.ui.url}api/share-file`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${uiServer.ui.token}`,
+          'content-type': 'application/json',
+          'x-p2pgate-ui': '1'
+        },
+        body: JSON.stringify({ path: uiFileDir, ttlMinutes: 1 })
+      })
+      assert.equal(createFileShare.status, 200)
+      const fileShareBody = await createFileShare.json()
+      assert.equal(fileShareBody.share.fileRoot, await fs.realpath(uiFileDir))
+      assert.ok(fileShareBody.share.link.startsWith('p2pgate://'))
+
+      const listFileShares = await fetch(`${uiServer.ui.url}api/shares`, {
+        headers: { authorization: `Bearer ${uiServer.ui.token}` }
+      })
+      const listed = await listFileShares.json()
+      assert.equal(listed.shares.length, 1)
+      assert.equal(listed.shares[0].fileRoot, await fs.realpath(uiFileDir))
+
+      const revokeFileShare = await fetch(`${uiServer.ui.url}api/share/revoke`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${uiServer.ui.token}`,
+          'content-type': 'application/json',
+          'x-p2pgate-ui': '1'
+        },
+        body: JSON.stringify({ id: fileShareBody.share.id })
+      })
+      assert.equal(revokeFileShare.status, 200)
+      checks.push('UI can share a folder and rejects a missing path')
+
       await uiServer.close()
       checks.push('PWA status UI is token-gated and exposes __ui')
     }

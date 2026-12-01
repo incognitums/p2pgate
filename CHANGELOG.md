@@ -16,6 +16,8 @@
   - ถ้าเป็น SSH จะไม่เปิดเบราว์เซอร์ แต่โชว์ `ssh -p <port> localhost` ให้คัดลอก
   - หน้า status: target, local port, uptime, จำนวน connection + Open / Copy ssh / Disconnect
   - token persist ที่ `client-ui.token`; ใช้ร่วมกับ `--link` ได้
+- **Share a folder from the server UI** — ช่อง `folder path` (รับ `~/...`) สร้าง file share
+  ในโปรเซส + QR ให้สแกนต่อ; ปุ่ม Port/Folder แยกกันและมีสถานะ inline
 - **QR ใน UI วาดฝั่งเบราว์เซอร์** — `src/qr.js` เป็น encoder ของตัวเอง (byte mode, ECC L,
   version 1-15) ไม่เพิ่ม dependency และไม่ต้องมี `qrencode` บนเครื่อง
 - **ปุ่ม Send / Copy** ในรายการ share — Send ใช้ Web Share API (แชร์เข้าแอปใดก็ได้บน Android)

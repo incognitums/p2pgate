@@ -248,28 +248,31 @@ function createShareManager(options = {}) {
   let seq = 0
 
   return {
-    async create ({ port, ttlMs }) {
+    async create ({ port, ttlMs, fileRoot }) {
       if (shares.size >= max) {
         throw shareError(`too many active shares (max ${max})`, 'SHARE_LIMIT')
       }
 
       const id = `s${++seq}`
+      const isFileShare = fileRoot !== undefined && fileRoot !== null
       const share = await startShare({
         port,
         ttlMs,
-        targetName: `share${seq}`,
+        fileRoot: isFileShare ? fileRoot : null,
+        targetName: isFileShare ? 'files' : `share${seq}`,
         customBootstrap,
         log
       })
 
       const timer = setTimeout(() => { shares.delete(id) }, ttlMs)
       if (typeof timer.unref === 'function') timer.unref()
-      shares.set(id, { share, timer })
+      shares.set(id, { share, timer, fileRoot: isFileShare ? share.fileServer.root : null })
 
       return {
         id,
         link: share.link,
         port: share.port,
+        fileRoot: isFileShare ? share.fileServer.root : null,
         expiresAt: share.expiresAt
       }
     },
@@ -279,6 +282,7 @@ function createShareManager(options = {}) {
         id,
         link: entry.share.link,
         port: entry.share.port,
+        fileRoot: entry.fileRoot,
         expiresAt: entry.share.expiresAt
       }))
     },
@@ -290,6 +294,7 @@ function createShareManager(options = {}) {
         id,
         link: entry.share.link,
         port: entry.share.port,
+        fileRoot: entry.fileRoot,
         expiresAt: entry.share.expiresAt
       }
     },
