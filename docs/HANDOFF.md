@@ -1,7 +1,7 @@
 # p2pgate — Handoff
 
 อัปเดตล่าสุด: 2026-12-01
-สถานะ: **v1.16.0** (share QR + client PWA) — กำลัง publish
+สถานะ: **v1.16.0 released** (share QR + client PWA)
 เจ้าของโปรเจกต์: incognitums
 
 เอกสารนี้เขียนไว้ให้เปิด session ใหม่แล้วทำงานต่อได้ทันทีโดยไม่ต้องไล่ประวัติแชท
@@ -54,11 +54,11 @@ inbound port ทำงานบน HyperDHT (Noise) พร้อม SCRAM mutual
 | รายการ | ค่า |
 |---|---|
 | Version | `1.16.0` |
-| npm `latest` | `1.15.0` (1.16.0 กำลังจะ publish) |
+| npm `latest` | `1.16.0` (published 2026-12-01) |
 | Git branch | `main` |
-| Commit | `release: v1.16.0` (hash หลัง commit) |
-| Tag | `v1.16.0` (สร้างหลัง npm พร้อม) |
-| GitHub Release | `v1.16.0` (สร้างหลัง npm พร้อม) |
+| Commit | `dc07d3c release: v1.16.0` |
+| Tag | `v1.16.0` |
+| GitHub Release | `v1.16.0` = Latest |
 | Working tree | clean หลัง release |
 | SonarCloud | 0 open issues (Security A, Reliability A, Maintainability A) |
 | Tests | `npm test` → PASSED (เพิ่ม client PWA, reconnect/health, concurrent share) |
