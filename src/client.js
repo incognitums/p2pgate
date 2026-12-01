@@ -575,7 +575,7 @@ async function startClient(config, options = {}) {
     )
   }
 
-  function declineError(status) {
+  function declineErrorInner(status) {
     const reason = typeof status.reason === 'string' ? status.reason : 'declined'
 
     if (reason === 'unlisted') {
@@ -584,7 +584,6 @@ async function startClient(config, options = {}) {
         'STATUS_DECLINED'
       )
     }
-
     if (reason === 'expired') {
       throw new AuthError(
         'สิทธิ์ของคีย์นี้หมดอายุแล้ว',
@@ -634,6 +633,19 @@ async function startClient(config, options = {}) {
     }
 
     throw new AuthError('เซิร์ฟเวอร์ปฏิเสธการเชื่อมต่อ', 'STATUS_DECLINED')
+  }
+
+  // The share server serialises authentication and answers "busy" when another
+  // connection is mid-handshake. Keep the reason so the caller can retry.
+  function declineError(status) {
+    try {
+      declineErrorInner(status)
+    } catch (err) {
+      if (err && err.code === 'STATUS_DECLINED') {
+        err.reason = status && typeof status.reason === 'string' ? status.reason : 'declined'
+      }
+      throw err
+    }
   }
 
   function throwResultError(result) {
@@ -1600,6 +1612,18 @@ async function startClient(config, options = {}) {
             if (encrypted && !encrypted.destroyed) encrypted.destroy()
             encrypted = null
             attempts.unshift({ slot, retried: true })
+            continue
+          }
+
+          if (err.reason === 'busy' && !aborted && !(attempt.busyRetries >= 3)) {
+            // Another connection was authenticating; wait a moment and retry the
+            // same slot instead of failing the request.
+            writeLog(`server busy (slot=${slot}); retrying`)
+            if (encrypted && !encrypted.destroyed) encrypted.destroy()
+            encrypted = null
+            await new Promise((resolve) => setTimeout(resolve, 300))
+            if (aborted || closed) break
+            attempts.unshift({ ...attempt, busyRetries: (attempt.busyRetries || 0) + 1 })
             continue
           }
 

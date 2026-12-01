@@ -2582,6 +2582,17 @@ async function main() {
       await assert.rejects(async () => echoThrough(badTargetClient, Buffer.from('x')))
       checks.push('share rejects targets it does not expose')
 
+      // Browsers open several connections at once; the share authenticates one at
+      // a time and answers "busy", which the client now retries.
+      const parallelPayloads = [0, 1, 2].map(() => crypto.randomBytes(8 * 1024))
+      const parallelEchoed = await Promise.all(
+        parallelPayloads.map((payload) => echoThrough(shareClient, payload))
+      )
+      parallelEchoed.forEach((payload, index) => {
+        assert.deepEqual(payload, parallelPayloads[index])
+      })
+      checks.push('a share serves concurrent connections')
+
       await badTargetClient.close()
       await shareClient.close()
       await share.close()
