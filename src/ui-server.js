@@ -66,6 +66,8 @@ const KEY = 'p2pgate.ui.token'
 let token = null
 let shownPin = null
 let timer = null
+let shareSignature = ''
+const openQr = {}
 
 function readHashToken () {
   const match = location.hash.match(/[#&]t=([0-9a-f]{8,128})/)
@@ -185,9 +187,20 @@ async function renderShares () {
     const data = await res.json()
     const shares = Array.isArray(data.shares) ? data.shares : []
     if (shares.length === 0) {
+      shareSignature = ''
+      for (const id of Object.keys(openQr)) delete openQr[id]
       list.innerHTML = '<div class="empty">no active shares</div>'
       return
     }
+
+    const signature = shares
+      .map((share) => share.id + ':' + Math.floor((share.expiresAt - Date.now()) / 60000))
+      .join(',')
+    if (signature === shareSignature) {
+      restoreQr()
+      return
+    }
+    shareSignature = signature
 
     list.innerHTML = shares.map((share) => {
       const minutes = Math.max(0, Math.round((share.expiresAt - Date.now()) / 60000))
@@ -199,8 +212,19 @@ async function renderShares () {
         '<div id="qr-' + esc(share.id) + '" style="background:#fff;display:none;width:180px;padding:6px;border-radius:8px;margin:.4rem 0"></div>' +
         '<div class="muted" style="word-break:break-all;font-size:.72rem">' + esc(share.link) + '</div>'
     }).join('')
+    restoreQr()
   } catch {
     list.textContent = 'shares unavailable'
+  }
+}
+
+function restoreQr () {
+  for (const id of Object.keys(openQr)) {
+    const box = el('qr-' + id)
+    if (!box) continue
+    box.innerHTML = openQr[id]
+    box.dataset.loaded = '1'
+    box.style.display = 'block'
   }
 }
 
@@ -301,6 +325,7 @@ el('app').addEventListener('click', async (event) => {
         return
       }
       const result = await apiPost('/api/share', { port, ttlMinutes: ttl })
+      shareSignature = ''
       if (result.ok) alert('Share created: ' + result.share.link)
       else alert(result.message || result.error)
     } else if (action === 'send-share') {
@@ -329,10 +354,14 @@ el('app').addEventListener('click', async (event) => {
         alert(link)
       }
     } else if (action === 'share-qr') {
-      const box = el('qr-' + button.getAttribute('data-id'))
+      const id = button.getAttribute('data-id')
+      const box = el('qr-' + id)
       if (!box) return
-      if (box.dataset.loaded === '1') {
-        box.style.display = box.style.display === 'none' ? 'block' : 'none'
+      if (openQr[id]) {
+        delete openQr[id]
+        box.innerHTML = ''
+        box.dataset.loaded = ''
+        box.style.display = 'none'
         return
       }
       const svg = typeof qrSvg === 'function' ? qrSvg(button.getAttribute('data-link')) : null
@@ -340,13 +369,20 @@ el('app').addEventListener('click', async (event) => {
         alert('This link is too long for a QR code')
         return
       }
+      openQr[id] = svg
       box.innerHTML = svg
       box.dataset.loaded = '1'
       box.style.display = 'block'
     } else if (action === 'revoke-share') {
       if (!confirm('Revoke this share?')) return
-      const result = await apiPost('/api/share/revoke', { id: button.getAttribute('data-id') })
-      if (!result.ok) alert(result.error || 'revoke failed')
+      const id = button.getAttribute('data-id')
+      const result = await apiPost('/api/share/revoke', { id })
+      if (result.ok) {
+        delete openQr[id]
+        shareSignature = ''
+      } else {
+        alert(result.error || 'revoke failed')
+      }
     }
     tick()
   } catch (err) {
