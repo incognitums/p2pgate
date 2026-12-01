@@ -32,15 +32,32 @@ h1{font-size:1.1rem;margin:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.85rem}
 .card h2{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 .35rem;font-weight:600}
 .big{font-size:1.35rem;font-variant-numeric:tabular-nums}
-.row{display:flex;justify-content:space-between;gap:.5rem;padding:.3rem 0;border-bottom:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.3rem 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
 .muted{color:var(--muted)}
 table{width:100%;border-collapse:collapse;font-size:.85rem}
 th,td{text-align:left;padding:.35rem 0;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 th{color:var(--muted);font-weight:600}
 .empty{color:var(--muted);padding:.5rem 0}
-button{font:inherit;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:.6rem .9rem}
-input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:.6rem;width:100%}
+button{font:inherit;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:.6rem .9rem;-webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:pointer}
+button:active{filter:brightness(.88)}
+button:disabled{opacity:.6}
+input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:.6rem;width:100%;-webkit-tap-highlight-color:transparent}
+.share-form{display:flex;gap:.5rem;align-items:center;margin-top:.15rem}
+.share-form input{width:auto;min-width:0}
+.share-form #share-port{flex:1 1 110px;max-width:130px}
+.share-form #share-ttl{flex:0 0 84px}
+.share-form button{flex:0 0 auto;min-width:96px}
+#share-status{min-height:1.15rem;margin:.45rem 0 .1rem;font-size:.85rem}
+.share-item{padding:.6rem 0;border-top:1px solid var(--line)}
+.share-item:first-child{border-top:0}
+.share-meta{display:flex;align-items:center;gap:.5rem;font-size:.92rem;color:var(--muted);margin-bottom:.45rem}
+.share-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem}
+.share-actions button{padding:.55rem .3rem;font-size:.85rem;border-radius:10px;min-height:44px;display:flex;align-items:center;justify-content:center}
+.share-actions button.ghost{background:#334155}
+.qr-box{display:none;background:#fff;width:200px;max-width:72vw;padding:8px;border-radius:10px;margin:.55rem 0}
+.qr-box svg{display:block;width:100%;height:auto}
+.share-link{margin-top:.45rem;font-size:.72rem;line-height:1.3;word-break:break-all;color:var(--muted)}
 .login{max-width:420px;margin:12vh auto}
 .login p{color:var(--muted);font-size:.9rem}
 .hidden{display:none}
@@ -118,30 +135,69 @@ function ago (ms) {
   return Math.floor(h / 24) + 'd ' + (h % 24) + 'h'
 }
 
+function mount () {
+  if (el('stat-uptime')) return
+  el('app').innerHTML =
+    '<div class="grid">' +
+    '<div class="card"><h2>Uptime</h2><div class="big" id="stat-uptime">—</div></div>' +
+    '<div class="card"><h2>Connections</h2><div class="big" id="stat-conn">—</div><div class="muted" id="stat-blocked">blocked 0</div></div>' +
+    '<div class="card"><h2>Mux</h2><div class="big" id="stat-mux">—</div><div class="muted" id="stat-carriers">0 carriers</div></div>' +
+    '<div class="card"><h2>Traffic in</h2><div class="big" id="stat-in">—</div></div>' +
+    '<div class="card"><h2>Traffic out</h2><div class="big" id="stat-out">—</div></div>' +
+    '<div class="card"><h2>Targets</h2><div class="big" id="stat-targets">—</div><div class="muted">default marked ★</div></div>' +
+    '</div>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Active streams</h2><div id="streams"></div></div>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Targets</h2><div id="targets-list"></div></div>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Sessions</h2><div id="sessions"></div></div>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Session PIN</h2><div id="pin"></div></div>' +
+    '<div class="card" style="margin-top:.75rem"><h2>Share a port</h2>' +
+    '<div class="share-form">' +
+    '<input id="share-port" type="number" min="1" max="65535" inputmode="numeric" placeholder="port">' +
+    '<input id="share-ttl" type="number" min="1" max="1440" inputmode="numeric" value="30" aria-label="minutes">' +
+    '<button id="share-create" data-action="create-share">Share</button></div>' +
+    '<div id="share-status" class="muted" aria-live="polite"></div>' +
+    '<div id="share-list"></div></div>'
+}
+
+function setText (id, value) {
+  const node = el(id)
+  const text = String(value)
+  if (node && node.textContent !== text) node.textContent = text
+}
+
+function setHtml (id, html) {
+  const node = el(id)
+  if (!node || node.__html === html) return
+  node.__html = html
+  node.innerHTML = html
+}
+
 function render (s) {
-  el('mode').textContent = s.mode + ' · ' + s.verificationMode + ' · ' + s.authMode
+  mount()
+  setText('mode', s.mode + ' · ' + s.verificationMode + ' · ' + s.authMode)
+
   const t = s.traffic || {}
   const mux = t.mux || {}
+  setText('stat-uptime', ago(s.uptimeMs))
+  setText('stat-conn', s.activeConnections)
+  setText('stat-blocked', 'blocked ' + (s.blockedCount || 0))
+  setText('stat-mux', mux.channels || 0)
+  setText('stat-carriers', (mux.carriers || 0) + ' carriers')
+  setText('stat-in', bytes(t.totalIn))
+  setText('stat-out', bytes(t.totalOut))
+  setText('stat-targets', (s.targets || []).length)
+
   const active = Array.isArray(t.active) ? t.active : []
   const rows = active.map((r) => '<tr><td>' + esc(r.target) + '</td><td>' + esc(r.kind) + '</td><td>' +
     bytes(r.in) + '</td><td>' + bytes(r.out) + '</td><td>' + esc(ago(Date.now() - new Date(r.startedAt).getTime())) + '</td></tr>').join('')
 
-  el('app').innerHTML =
-    '<div class="grid">' +
-    '<div class="card"><h2>Uptime</h2><div class="big">' + esc(ago(s.uptimeMs)) + '</div></div>' +
-    '<div class="card"><h2>Connections</h2><div class="big">' + esc(s.activeConnections) + '</div><div class="muted">blocked ' + esc(s.blockedCount) + '</div></div>' +
-    '<div class="card"><h2>Mux</h2><div class="big">' + esc(mux.channels || 0) + '</div><div class="muted">' + esc(mux.carriers || 0) + ' carriers</div></div>' +
-    '<div class="card"><h2>Traffic in</h2><div class="big">' + bytes(t.totalIn) + '</div></div>' +
-    '<div class="card"><h2>Traffic out</h2><div class="big">' + bytes(t.totalOut) + '</div></div>' +
-    '<div class="card"><h2>Targets</h2><div class="big">' + esc((s.targets || []).length) + '</div><div class="muted">default marked ★</div></div>' +
-    '</div>' +
-    '<div class="card" style="margin-top:.75rem"><h2>Active streams</h2>' +
-    (rows ? '<table><thead><tr><th>target</th><th>kind</th><th>in</th><th>out</th><th>age</th></tr></thead><tbody>' + rows + '</tbody></table>'
-      : '<div class="empty">no active streams</div>') +
-    '</div>' +
-    '<div class="card" style="margin-top:.75rem"><h2>Targets</h2>' +
-    ((s.targets || []).map((name) => '<div class="row"><span>' + (name === s.defaultTarget ? '★ ' : '') + esc(name) + '</span></div>').join('') || '<div class="empty">none</div>') +
-    '</div>'
+  setHtml('streams', rows
+    ? '<table><thead><tr><th>target</th><th>kind</th><th>in</th><th>out</th><th>age</th></tr></thead><tbody>' + rows + '</tbody></table>'
+    : '<div class="empty">no active streams</div>')
+
+  setHtml('targets-list',
+    (s.targets || []).map((name) => '<div class="row"><span>' + (name === s.defaultTarget ? '★ ' : '') + esc(name) + '</span></div>').join('') ||
+    '<div class="empty">none</div>')
 }
 
 function renderActions (s) {
@@ -152,21 +208,20 @@ function renderActions (s) {
       '<button data-action="revoke" data-key="' + esc(key) + '">Revoke</button></div>'
   }).join('')
 
-  const pin = s.sessionPinAvailable
+  setHtml('sessions', rows || '<div class="empty">no active clients</div>')
+
+  setHtml('pin', s.sessionPinAvailable
     ? (shownPin
         ? '<span class="big">' + esc(shownPin) + '</span> <button data-action="hide-pin">Hide</button>'
         : '<button data-action="pin">Show PIN</button>')
-    : '<div class="empty">Session PIN is not enabled</div>'
+    : '<div class="empty">Session PIN is not enabled</div>')
+}
 
-  el('app').insertAdjacentHTML('beforeend',
-    '<div class="card" style="margin-top:.75rem"><h2>Sessions</h2>' +
-    (rows || '<div class="empty">no active clients</div>') + '</div>' +
-    '<div class="card" style="margin-top:.75rem"><h2>Session PIN</h2>' + pin + '</div>' +
-    '<div class="card" style="margin-top:.75rem"><h2>Share a port</h2>' +
-    '<div class="row"><input id="share-port" type="number" min="1" max="65535" placeholder="port" style="max-width:110px">' +
-    '<input id="share-ttl" type="number" min="1" max="1440" value="30" style="max-width:90px">' +
-    '<button data-action="create-share">Share</button></div>' +
-    '<div id="share-list" class="muted" style="margin-top:.5rem">—</div></div>')
+function shareStatus (text, bad) {
+  const node = el('share-status')
+  if (!node) return
+  node.textContent = text || ''
+  node.style.color = bad ? '#f87171' : ''
 }
 
 async function renderShares () {
@@ -179,7 +234,7 @@ async function renderShares () {
       cache: 'no-store'
     })
     if (!res.ok) {
-      list.textContent = 'shares are unavailable on this server'
+      setHtml('share-list', '<div class="empty">shares are unavailable on this server</div>')
       return
     }
 
@@ -187,23 +242,28 @@ async function renderShares () {
     const shares = Array.isArray(data.shares) ? data.shares : []
     if (shares.length === 0) {
       for (const id of Object.keys(openQr)) delete openQr[id]
-      list.innerHTML = '<div class="empty">no active shares</div>'
+      setHtml('share-list', '<div class="empty">no active shares</div>')
       return
     }
 
-    list.innerHTML = shares.map((share) => {
+    setHtml('share-list', shares.map((share) => {
       const minutes = Math.max(0, Math.round((share.expiresAt - Date.now()) / 60000))
-      return '<div class="row"><span>port ' + esc(share.port) + ' · ' + minutes + 'm left</span><span>' +
-        '<button data-action="send-share" data-link="' + esc(share.link) + '">Send</button> ' +
-        '<button data-action="copy-share" data-link="' + esc(share.link) + '">Copy</button> ' +
-        '<button data-action="share-qr" data-id="' + esc(share.id) + '" data-link="' + esc(share.link) + '">QR</button> ' +
-        '<button data-action="revoke-share" data-id="' + esc(share.id) + '">Revoke</button></span></div>' +
-        '<div id="qr-' + esc(share.id) + '" style="background:#fff;display:none;width:180px;padding:6px;border-radius:8px;margin:.4rem 0"></div>' +
-        '<div class="muted" style="word-break:break-all;font-size:.72rem">' + esc(share.link) + '</div>'
-    }).join('')
+      return '<div class="share-item">' +
+        '<div class="share-meta"><span>port ' + esc(share.port) + '</span>' +
+        '<span class="pill">' + minutes + 'm left</span></div>' +
+        '<div class="share-actions">' +
+        '<button data-action="send-share" data-link="' + esc(share.link) + '">Send</button>' +
+        '<button data-action="copy-share" data-link="' + esc(share.link) + '">Copy</button>' +
+        '<button data-action="share-qr" data-id="' + esc(share.id) + '" data-link="' + esc(share.link) + '">QR</button>' +
+        '<button class="ghost" data-action="revoke-share" data-id="' + esc(share.id) + '">Revoke</button>' +
+        '</div>' +
+        '<div class="qr-box" id="qr-' + esc(share.id) + '"></div>' +
+        '<div class="share-link">' + esc(share.link) + '</div>' +
+        '</div>'
+    }).join(''))
     restoreQr()
   } catch {
-    list.textContent = 'shares unavailable'
+    setHtml('share-list', '<div class="empty">shares unavailable</div>')
   }
 }
 
@@ -211,8 +271,9 @@ function restoreQr () {
   for (const id of Object.keys(openQr)) {
     const box = el('qr-' + id)
     if (!box) continue
+    if (box.__qr === openQr[id] && box.style.display === 'block') continue
+    box.__qr = openQr[id]
     box.innerHTML = openQr[id]
-    box.dataset.loaded = '1'
     box.style.display = 'block'
   }
 }
@@ -241,8 +302,10 @@ async function tick () {
 
   try {
     const s = await api('/api/status')
-    el('login').classList.add('hidden')
-    el('app').classList.remove('hidden')
+    const login = el('login')
+    const app = el('app')
+    if (!login.classList.contains('hidden')) login.classList.add('hidden')
+    if (app.classList.contains('hidden')) app.classList.remove('hidden')
     render(s)
     renderActions(s)
     restoreForm(form)
@@ -253,8 +316,10 @@ async function tick () {
 }
 
 function showLogin () {
-  el('login').classList.remove('hidden')
-  el('app').classList.add('hidden')
+  const login = el('login')
+  const app = el('app')
+  if (login.classList.contains('hidden')) login.classList.remove('hidden')
+  if (!app.classList.contains('hidden')) app.classList.add('hidden')
   if (timer) { clearInterval(timer); timer = null }
 }
 
@@ -306,16 +371,32 @@ el('app').addEventListener('click', async (event) => {
       const port = Number((el('share-port') || {}).value)
       const ttl = Number((el('share-ttl') || {}).value || 30)
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        alert('port must be between 1 and 65535')
+        shareStatus('port must be between 1 and 65535', true)
         return
       }
       if (!Number.isInteger(ttl) || ttl < 1 || ttl > 1440) {
-        alert('ttl must be between 1 and 1440 minutes')
+        shareStatus('minutes must be between 1 and 1440', true)
         return
       }
-      const result = await apiPost('/api/share', { port, ttlMinutes: ttl })
-      if (result.ok) alert('Share created: ' + result.share.link)
-      else alert(result.message || result.error)
+
+      const label = button.textContent
+      button.disabled = true
+      button.textContent = 'Creating…'
+      shareStatus('creating share…')
+      try {
+        const result = await apiPost('/api/share', { port, ttlMinutes: ttl })
+        if (result.ok) {
+          shareStatus('share ready — tap Send, Copy or QR below')
+          await renderShares()
+        } else {
+          shareStatus(result.message || result.error || 'create failed', true)
+        }
+      } catch (err) {
+        shareStatus(err.message || 'create failed', true)
+      } finally {
+        button.disabled = false
+        button.textContent = label
+      }
     } else if (action === 'send-share') {
       const link = button.getAttribute('data-link')
       if (navigator.share) {
@@ -327,7 +408,8 @@ el('app').addEventListener('click', async (event) => {
       } else {
         try {
           await navigator.clipboard.writeText(link)
-          alert('Link copied')
+          button.textContent = 'Copied'
+          setTimeout(() => { button.textContent = 'Send' }, 1500)
         } catch {
           alert(link)
         }
@@ -347,8 +429,8 @@ el('app').addEventListener('click', async (event) => {
       if (!box) return
       if (openQr[id]) {
         delete openQr[id]
+        box.__qr = null
         box.innerHTML = ''
-        box.dataset.loaded = ''
         box.style.display = 'none'
         return
       }
@@ -358,8 +440,8 @@ el('app').addEventListener('click', async (event) => {
         return
       }
       openQr[id] = svg
+      box.__qr = svg
       box.innerHTML = svg
-      box.dataset.loaded = '1'
       box.style.display = 'block'
     } else if (action === 'revoke-share') {
       if (!confirm('Revoke this share?')) return
