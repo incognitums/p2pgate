@@ -33,6 +33,7 @@ const { qrSvg: qrSvgFor } = require('./qr')
 const { createClientController } = require('./client-controller')
 const { startClientUiServer } = require('./client-ui-server')
 const { probeTarget } = require('./target-probe')
+const { portLooksClosed } = require('./ui-server')
 const { startFileServer } = require('./file-server')
 const { startClient, resolveMuxEnabled } = require('./client')
 const { AuthGuard } = require('./auth-guard')
@@ -2920,6 +2921,15 @@ async function main() {
       assert.equal(await probeTarget(probeSshServer.address().port, { timeoutMs: 3000 }), 'ssh')
       await new Promise((resolve) => probeSshServer.close(resolve))
       checks.push('target probe tells http, ssh and silence apart')
+
+      // the share form warns when nothing listens behind the port
+      assert.equal(await portLooksClosed(echoPort), false)
+      const closedServer = net.createServer()
+      await new Promise((resolve) => closedServer.listen(0, '127.0.0.1', resolve))
+      const closedPort = closedServer.address().port
+      await new Promise((resolve) => closedServer.close(resolve))
+      assert.equal(await portLooksClosed(closedPort), true)
+      checks.push('share form can tell a closed port from a live one')
 
       await controller.disconnect()
       assert.equal(controller.status().state, 'idle')

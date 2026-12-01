@@ -7,6 +7,7 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const http = require('node:http')
+const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const { timingSafeEqual } = require('node:crypto')
@@ -45,8 +46,7 @@ button{font:inherit;background:#2563eb;color:#fff;border:0;border-radius:10px;pa
 button:active{filter:brightness(.88)}
 button:disabled{opacity:.6}
 input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:.6rem;width:100%;-webkit-tap-highlight-color:transparent}
-.share-form{display:flex;gap:.5rem;align-items:center;margin-top:.15rem}
-.share-form input{width:auto;min-width:0}
+.share-form{display:flex;gap:.5rem;align-items:center;margin-top:.15rem}.share-form input{width:auto;min-width:0}
 .share-form #share-port{flex:1 1 110px;max-width:130px}
 .share-form #share-ttl{flex:0 0 84px}
 .share-form #share-path{flex:1 1 0;min-width:0}
@@ -56,6 +56,10 @@ input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--lin
 .share-form.files #share-path{flex:1 1 100%}
 .share-form.files #share-file{flex:1 1 auto}
 #share-status{min-height:1.15rem;margin:.45rem 0 .1rem;font-size:.85rem}
+.share-block{padding:.6rem 0;border-top:1px solid var(--line)}
+.share-block:first-of-type{border-top:0;padding-top:0}
+.share-block h3{margin:0;font-size:.92rem;font-weight:600}
+.share-block .hint{margin:.15rem 0 .5rem;font-size:.78rem;color:var(--muted);line-height:1.35}
 .share-item{padding:.6rem 0;border-top:1px solid var(--line)}
 .share-item:first-child{border-top:0}
 .share-meta{display:flex;align-items:center;gap:.5rem;font-size:.92rem;color:var(--muted);margin-bottom:.45rem}
@@ -158,14 +162,18 @@ function mount () {
     '<div class="card" style="margin-top:.75rem"><h2>Sessions</h2><div id="sessions"></div></div>' +
     '<div class="card" style="margin-top:.75rem"><h2>Session PIN</h2><div id="pin"></div></div>' +
     '<div class="card" style="margin-top:.75rem"><h2>Share</h2>' +
+    '<div class="share-block"><h3>Share a port</h3>' +
+    '<p class="hint">Tunnel one local port — SSH (22), a web app (3000), a dev server…</p>' +
     '<div class="share-form">' +
     '<input id="share-port" type="number" min="1" max="65535" inputmode="numeric" placeholder="port">' +
     '<input id="share-ttl" type="number" min="1" max="1440" inputmode="numeric" value="30" aria-label="minutes">' +
-    '<button id="share-create" data-action="create-share">Port</button></div>' +
-    '<div class="share-form files" style="margin-top:.45rem">' +
-    '<input id="share-path" type="text" placeholder="folder path" spellcheck="false" autocapitalize="off">' +
+    '<button id="share-create" data-action="create-share">Share port</button></div></div>' +
+    '<div class="share-block"><h3>Share a folder</h3>' +
+    '<p class="hint">Serve a folder as a read-only file list the other device opens.</p>' +
+    '<div class="share-form files">' +
+    '<input id="share-path" type="text" placeholder="/sdcard/Download or ~/storage/shared/Download" spellcheck="false" autocapitalize="off">' +
     '<input id="share-file-ttl" type="number" min="1" max="1440" inputmode="numeric" value="30" aria-label="minutes">' +
-    '<button id="share-file" data-action="create-file-share">Folder</button></div>' +
+    '<button id="share-file" data-action="create-file-share">Share folder</button></div></div>' +
     '<div id="share-status" class="muted" aria-live="polite"></div>' +
     '<div id="share-list"></div></div>'
 }
@@ -228,11 +236,11 @@ function renderActions (s) {
     : '<div class="empty">Session PIN is not enabled</div>')
 }
 
-function shareStatus (text, bad) {
+function shareStatus (text, tone) {
   const node = el('share-status')
   if (!node) return
   node.textContent = text || ''
-  node.style.color = bad ? '#f87171' : ''
+  node.style.color = tone === 'error' ? '#f87171' : tone === 'warn' ? '#f59e0b' : ''
 }
 
 async function renderShares () {
@@ -384,11 +392,11 @@ el('app').addEventListener('click', async (event) => {
       const port = Number((el('share-port') || {}).value)
       const ttl = Number((el('share-ttl') || {}).value || 30)
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        shareStatus('port must be between 1 and 65535', true)
+        shareStatus('port must be between 1 and 65535', 'error')
         return
       }
       if (!Number.isInteger(ttl) || ttl < 1 || ttl > 1440) {
-        shareStatus('minutes must be between 1 and 1440', true)
+        shareStatus('minutes must be between 1 and 1440', 'error')
         return
       }
 
@@ -399,13 +407,13 @@ el('app').addEventListener('click', async (event) => {
       try {
         const result = await apiPost('/api/share', { port, ttlMinutes: ttl })
         if (result.ok) {
-          shareStatus('share ready — tap Send, Copy or QR below')
+          shareStatus(result.warning || 'share ready — tap Send, Copy or QR below', result.warning ? 'warn' : '')
           await renderShares()
         } else {
-          shareStatus(result.message || result.error || 'create failed', true)
+          shareStatus(result.message || result.error || 'create failed', 'error')
         }
       } catch (err) {
-        shareStatus(err.message || 'create failed', true)
+        shareStatus(err.message || 'create failed', 'error')
       } finally {
         button.disabled = false
         button.textContent = label
@@ -414,11 +422,11 @@ el('app').addEventListener('click', async (event) => {
       const pathValue = String((el('share-path') || {}).value || '').trim()
       const ttl = Number((el('share-file-ttl') || {}).value || 30)
       if (pathValue === '') {
-        shareStatus('enter the folder path to share', true)
+        shareStatus('enter the folder path to share', 'error')
         return
       }
       if (!Number.isInteger(ttl) || ttl < 1 || ttl > 1440) {
-        shareStatus('minutes must be between 1 and 1440', true)
+        shareStatus('minutes must be between 1 and 1440', 'error')
         return
       }
 
@@ -432,10 +440,10 @@ el('app').addEventListener('click', async (event) => {
           shareStatus('folder shared — tap QR to scan it')
           await renderShares()
         } else {
-          shareStatus(result.message || result.error || 'share failed', true)
+          shareStatus(result.message || result.error || 'share failed', 'error')
         }
       } catch (err) {
-        shareStatus(err.message || 'share failed', true)
+        shareStatus(err.message || 'share failed', 'error')
       } finally {
         button.disabled = false
         button.textContent = label
@@ -521,8 +529,22 @@ const SW = makeServiceWorker({
   shell: ['/', '/app.js', '/qr.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
 })
 
-function redactStatus(status) {
-  const traffic = status.traffic || {}
+function portLooksClosed(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port })
+    const done = (closed) => {
+      socket.destroy()
+      resolve(closed)
+    }
+
+    socket.setTimeout(500)
+    socket.once('connect', () => done(false))
+    socket.once('timeout', () => done(false))
+    socket.once('error', (err) => done(Boolean(err) && err.code === 'ECONNREFUSED'))
+  })
+}
+
+function redactStatus(status) {  const traffic = status.traffic || {}
   return {
     ok: status.ok === true,
     mode: status.mode,
@@ -723,8 +745,15 @@ async function startUiServer(options = {}) {
             ttlMs: ttlMinutes * 60_000
           })
 
+          const closed = await portLooksClosed(port)
           res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ ok: true, share }))
+          res.end(JSON.stringify({
+            ok: true,
+            share,
+            warning: closed
+              ? `nothing is listening on port ${port} — start the service first`
+              : null
+          }))
           return
         }
 
@@ -823,5 +852,6 @@ async function startUiServer(options = {}) {
 }
 
 module.exports = {
+  portLooksClosed,
   startUiServer
 }

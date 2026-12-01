@@ -179,8 +179,10 @@ function render (status) {
     setText('ssh-hint', status.kind === 'ssh' ? 'ssh -p ' + status.port + ' localhost' : '')
     setText('ready-status', status.kind === null
       ? 'connected — checking what the other side serves…'
-      : status.activeConnections + ' active connection' +
-        (status.activeConnections === 1 ? '' : 's') + (status.muxActive ? ' · mux' : ''))
+      : status.kind === 'unknown'
+        ? 'no web/ssh answer — the shared service may be down or not HTTP'
+        : status.activeConnections + ' active connection' +
+          (status.activeConnections === 1 ? '' : 's') + (status.muxActive ? ' · mux' : ''))
     return
   }
 
