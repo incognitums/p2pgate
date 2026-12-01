@@ -66,7 +66,6 @@ const KEY = 'p2pgate.ui.token'
 let token = null
 let shownPin = null
 let timer = null
-let shareSignature = ''
 const openQr = {}
 
 function readHashToken () {
@@ -187,20 +186,10 @@ async function renderShares () {
     const data = await res.json()
     const shares = Array.isArray(data.shares) ? data.shares : []
     if (shares.length === 0) {
-      shareSignature = ''
       for (const id of Object.keys(openQr)) delete openQr[id]
       list.innerHTML = '<div class="empty">no active shares</div>'
       return
     }
-
-    const signature = shares
-      .map((share) => share.id + ':' + Math.floor((share.expiresAt - Date.now()) / 60000))
-      .join(',')
-    if (signature === shareSignature) {
-      restoreQr()
-      return
-    }
-    shareSignature = signature
 
     list.innerHTML = shares.map((share) => {
       const minutes = Math.max(0, Math.round((share.expiresAt - Date.now()) / 60000))
@@ -325,7 +314,6 @@ el('app').addEventListener('click', async (event) => {
         return
       }
       const result = await apiPost('/api/share', { port, ttlMinutes: ttl })
-      shareSignature = ''
       if (result.ok) alert('Share created: ' + result.share.link)
       else alert(result.message || result.error)
     } else if (action === 'send-share') {
@@ -379,7 +367,6 @@ el('app').addEventListener('click', async (event) => {
       const result = await apiPost('/api/share/revoke', { id })
       if (result.ok) {
         delete openQr[id]
-        shareSignature = ''
       } else {
         alert(result.error || 'revoke failed')
       }
