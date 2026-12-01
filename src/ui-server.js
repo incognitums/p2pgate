@@ -190,8 +190,9 @@ async function renderShares () {
     list.innerHTML = shares.map((share) => {
       const minutes = Math.max(0, Math.round((share.expiresAt - Date.now()) / 60000))
       return '<div class="row"><span>port ' + esc(share.port) + ' · ' + minutes + 'm left</span><span>' +
-        '<button data-action="share-qr" data-id="' + esc(share.id) + '">QR</button> ' +
+        '<button data-action="send-share" data-link="' + esc(share.link) + '">Send</button> ' +
         '<button data-action="copy-share" data-link="' + esc(share.link) + '">Copy</button> ' +
+        '<button data-action="share-qr" data-id="' + esc(share.id) + '">QR</button> ' +
         '<button data-action="revoke-share" data-id="' + esc(share.id) + '">Revoke</button></span></div>' +
         '<div id="qr-' + esc(share.id) + '" style="background:#fff;display:none;width:180px;padding:6px;border-radius:8px;margin:.4rem 0"></div>' +
         '<div class="muted" style="word-break:break-all;font-size:.72rem">' + esc(share.link) + '</div>'
@@ -300,6 +301,22 @@ el('app').addEventListener('click', async (event) => {
       const result = await apiPost('/api/share', { port, ttlMinutes: ttl })
       if (result.ok) alert('Share created: ' + result.share.link)
       else alert(result.message || result.error)
+    } else if (action === 'send-share') {
+      const link = button.getAttribute('data-link')
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: 'p2pgate share', text: link })
+        } catch {
+          // Cancelled or unsupported; nothing to do.
+        }
+      } else {
+        try {
+          await navigator.clipboard.writeText(link)
+          alert('Link copied')
+        } catch {
+          alert(link)
+        }
+      }
     } else if (action === 'copy-share') {
       const link = button.getAttribute('data-link')
       try {
