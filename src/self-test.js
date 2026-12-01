@@ -2541,6 +2541,9 @@ async function main() {
       const decoded = decodeShareLink(sampleLink)
       assert.equal(decoded.secret, 'a'.repeat(64))
       assert.equal(decoded.target, 'share')
+      assert.equal(decodeShareLink('  ' + sampleLink + '\n').port, 8022)
+      assert.equal(decodeShareLink('p2pgate share port 8022\n' + sampleLink).port, 8022)
+      assert.equal(decodeShareLink('"' + sampleLink + '"').port, 8022)
       assert.throws(() => decodeShareLink(sampleLink.replace('p2pgate://', 'p2pgate://x')))
       assert.throws(() => decodeShareLink(encodeShareLink({
         secret: 'a'.repeat(64),

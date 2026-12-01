@@ -56,13 +56,26 @@ function shareError(message, code) {
 }
 
 function decodeShareLink(link) {
-  if (typeof link !== 'string' || !link.startsWith(SHARE_PREFIX)) {
+  if (typeof link !== 'string') {
     throw shareError('share link must start with p2pgate://', 'SHARE_LINK_INVALID')
   }
 
+  // Tolerate text copied from a scanner or chat app: surrounding whitespace,
+  // quotes, and a label line around the actual link (the UI QR encodes one so
+  // camera apps show it as text instead of "no usable data").
+  let text = link.trim()
+  const start = text.indexOf(SHARE_PREFIX)
+  if (start < 0) {
+    throw shareError('share link must start with p2pgate://', 'SHARE_LINK_INVALID')
+  }
+  text = text.slice(start)
+  const stop = text.search(/\s/)
+  if (stop > 0) text = text.slice(0, stop)
+  text = text.replace(/["'<>]+$/, '')
+
   let body
   try {
-    body = JSON.parse(Buffer.from(link.slice(SHARE_PREFIX.length), 'base64url').toString('utf8'))
+    body = JSON.parse(Buffer.from(text.slice(SHARE_PREFIX.length), 'base64url').toString('utf8'))
   } catch {
     throw shareError('share link is not valid base64/JSON', 'SHARE_LINK_INVALID')
   }

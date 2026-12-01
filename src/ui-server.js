@@ -55,7 +55,7 @@ input{font:inherit;background:#0e1627;color:var(--fg);border:1px solid var(--lin
 .share-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem}
 .share-actions button{padding:.55rem .3rem;font-size:.85rem;border-radius:10px;min-height:44px;display:flex;align-items:center;justify-content:center}
 .share-actions button.ghost{background:#334155}
-.qr-box{display:none;background:#fff;width:200px;max-width:72vw;padding:8px;border-radius:10px;margin:.55rem 0}
+.qr-box{display:none;background:#fff;width:240px;max-width:72vw;padding:8px;border-radius:10px;margin:.55rem 0}
 .qr-box svg{display:block;width:100%;height:auto}
 .share-link{margin-top:.45rem;font-size:.72rem;line-height:1.3;word-break:break-all;color:var(--muted)}
 .login{max-width:420px;margin:12vh auto}
@@ -254,7 +254,7 @@ async function renderShares () {
         '<div class="share-actions">' +
         '<button data-action="send-share" data-link="' + esc(share.link) + '">Send</button>' +
         '<button data-action="copy-share" data-link="' + esc(share.link) + '">Copy</button>' +
-        '<button data-action="share-qr" data-id="' + esc(share.id) + '" data-link="' + esc(share.link) + '">QR</button>' +
+        '<button data-action="share-qr" data-id="' + esc(share.id) + '" data-port="' + esc(share.port) + '" data-link="' + esc(share.link) + '">QR</button>' +
         '<button class="ghost" data-action="revoke-share" data-id="' + esc(share.id) + '">Revoke</button>' +
         '</div>' +
         '<div class="qr-box" id="qr-' + esc(share.id) + '"></div>' +
@@ -434,7 +434,9 @@ el('app').addEventListener('click', async (event) => {
         box.style.display = 'none'
         return
       }
-      const svg = typeof qrSvg === 'function' ? qrSvg(button.getAttribute('data-link')) : null
+      const text = 'p2pgate share ' + button.getAttribute('data-port') + '\\n' +
+        button.getAttribute('data-link')
+      const svg = typeof qrSvg === 'function' ? qrSvg(text) : null
       if (!svg) {
         alert('This link is too long for a QR code')
         return

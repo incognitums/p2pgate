@@ -74,6 +74,10 @@ port instead of an existing service. No dependency: `node:http` + `node:fs`.
 - No uploads, no deletes; dotfiles are listed like any other file.
 - The HTTP server binds `127.0.0.1`; the share password and TTL are the access control.
 - `qrencode` is used for a terminal QR when installed; otherwise the link is printed.
+- The UI draws its own QR (`src/qr.js`). Its payload is two lines — `p2pgate share <port>`
+  and the link — because stock camera apps reject a bare unknown scheme with
+  "no usable data found". Scanners therefore show it as text, and `decodeShareLink`
+  accepts that text (it finds the `p2pgate://` token and ignores the label).
 
 ## Security model
 
